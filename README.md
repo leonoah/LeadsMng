@@ -141,6 +141,7 @@ npm start
 | `HOST` | `127.0.0.1` | כתובת האזנה. `0.0.0.0` כדי לפתוח לרשת המקומית (בזהירות) |
 | `DATA_DIR` | `data` | תיקיית הנתונים |
 | `CHROME_PATH` | (Chrome של Puppeteer) | נתיב ל-Chrome אחר, אם ההורדה בהתקנה נכשלה |
+| `WWEBJS_AUTH_DIR` | `.wwebjs_auth` | איפה נשמר החיבור לוואטסאפ |
 | `NO_WHATSAPP` | | `1` מריץ את השרת בלי להתחבר לוואטסאפ (לבדיקת הממשק) |
 | `ACCESS_TOKEN` | | סיסמה לממשק ול-API. חובה כש-`HOST` אינו מקומי |
 | `PUBLIC_URL` | `http://localhost:3001` | כתובת השרת כפי שהדפדפן רואה אותה (לחיבור Google) |
@@ -185,6 +186,15 @@ Vercel מזהה את הפרויקט כפרויקט Vite אחד ובונה ממנ
 | **המחשב שלך + [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)** | חינם, הנתונים נשארים אצלך | עובד רק כשהמחשב דלוק |
 | **[Railway](https://railway.com) / [Render](https://render.com) עם Volume** | רץ 24/7, הכי קל להקים | כ-5 עד 10 דולר בחודש. צריך דיסק קבוע ל-`data/` ול-`.wwebjs_auth/` |
 | **שרת VPS קטן** (Hetzner, DigitalOcean) | רץ 24/7, זול ושליטה מלאה | דורש קצת עבודת שרתים |
+
+**שרת חינמי ב-Oracle Cloud:** הסקריפט `deploy/oracle/setup.sh` מתקין הכול על שרת Ubuntu 24.04 חדש: Node.js, Chromium, HTTPS אוטומטי (Caddy עם כתובת `sslip.io`), סיסמה אקראית ושירות שרץ תמיד. בסוף הוא מדפיס את כתובת השרת ואת הסיסמה:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/leonoah/LeadsMng/main/deploy/oracle/setup.sh -o setup.sh
+bash setup.sh https://<הפרויקט>.vercel.app
+```
+
+לעדכון גרסה בשרת: `bash ~/leadsmng/deploy/oracle/update.sh`.
 
 **חיבור הממשק ב-Vercel לשרת:**
 

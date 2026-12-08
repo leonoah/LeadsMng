@@ -1,5 +1,5 @@
 // WhatsApp connection using whatsapp-web.js (runs WhatsApp Web in a headless Chrome).
-// The session is saved in server/.wwebjs_auth, so the QR code is needed only once.
+// The session is saved in .wwebjs_auth (or WWEBJS_AUTH_DIR), so the QR code is needed only once.
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,7 @@ export function getStatus() {
 }
 
 const client = new Client({
-  authStrategy: new LocalAuth({ dataPath: path.resolve(__dirname, '..', '.wwebjs_auth') }),
+  authStrategy: new LocalAuth({ dataPath: process.env.WWEBJS_AUTH_DIR || path.resolve(__dirname, '..', '.wwebjs_auth') }),
   puppeteer: {
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
