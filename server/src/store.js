@@ -5,6 +5,7 @@ import path from 'node:path';
 import { normalizeTerms } from './matcher.js';
 import { DEFAULT_AUTO_REPLY, normalizeAutoReply } from './autoreply.js';
 import { DEFAULT_LEAD_SETTINGS, normalizeLeadSettings } from './leads.js';
+import { DEFAULT_CALENDAR_SETTINGS, normalizeCalendarSettings } from './google.js';
 
 import { DATA_DIR } from './paths.js';
 
@@ -19,6 +20,7 @@ const DEFAULT_SETTINGS = {
   autoExcel: true,      // keep data/matches.xlsx updated automatically
   autoReply: DEFAULT_AUTO_REPLY,
   leads: DEFAULT_LEAD_SETTINGS,
+  calendar: DEFAULT_CALENDAR_SETTINGS,
 };
 
 
@@ -42,6 +44,7 @@ for (const m of readJson(MESSAGES_FILE, [])) messages.set(m.id, m);
 let settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, {}) };
 settings.autoReply = normalizeAutoReply({}, settings.autoReply);
 settings.leads = normalizeLeadSettings({}, settings.leads);
+settings.calendar = normalizeCalendarSettings({}, settings.calendar);
 
 let saveTimer = null;
 function scheduleSave() {
@@ -110,6 +113,7 @@ export function updateSettings(patch) {
   }
   if (patch.includeGroups !== undefined) next.includeGroups = Boolean(patch.includeGroups);
   if (patch.autoExcel !== undefined) next.autoExcel = Boolean(patch.autoExcel);
+  if (patch.calendar !== undefined) next.calendar = normalizeCalendarSettings(patch.calendar, settings.calendar);
   if (patch.leads !== undefined) next.leads = normalizeLeadSettings(patch.leads, settings.leads);
   if (patch.autoReply !== undefined) next.autoReply = normalizeAutoReply(patch.autoReply, settings.autoReply);
   settings = next;

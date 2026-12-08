@@ -9,8 +9,9 @@ import AutoReplyPanel from './components/AutoReplyPanel.jsx';
 import AutoReplyLog from './components/AutoReplyLog.jsx';
 import LeadsBoard from './components/LeadsBoard.jsx';
 import LeadSettingsPanel from './components/LeadSettingsPanel.jsx';
+import CalendarPanel from './components/CalendarPanel.jsx';
 
-const DEFAULT_SETTINGS = { terms: [], historyPerChat: 50, includeGroups: true, autoExcel: true, autoReply: {}, leads: {} };
+const DEFAULT_SETTINGS = { terms: [], historyPerChat: 50, includeGroups: true, autoExcel: true, autoReply: {}, leads: {}, calendar: {} };
 
 export default function App() {
   const [view, setView] = useState('leads');
@@ -25,6 +26,7 @@ export default function App() {
   const [q, setQ] = useState('');
   const [chatId, setChatId] = useState('');
   const [error, setError] = useState('');
+  const [google, setGoogle] = useState({});
 
   async function loadLeads() {
     setLeads(await api('/api/leads'));
@@ -32,14 +34,16 @@ export default function App() {
 
   async function loadAll() {
     try {
-      const [s, m, c, r, l, meta] = await Promise.all([
+      const [s, m, c, r, l, meta, g] = await Promise.all([
         api('/api/settings'),
         api('/api/messages'),
         api('/api/chats'),
         api('/api/auto-replies'),
         api('/api/leads'),
         api('/api/leads/meta'),
+        api('/api/google/status'),
       ]);
+      setGoogle(g);
       setSettings(s);
       setMessages(m.messages);
       setChats(c);
@@ -63,6 +67,11 @@ export default function App() {
   }
 
   useEffect(() => {
+    // Back from Google's consent screen: open the settings and clean the URL.
+    if (new URLSearchParams(location.search).get('google') === 'connected') {
+      setView('settings');
+      history.replaceState(null, '', location.pathname);
+    }
     loadAll();
     const socket = io();
     socket.on('status', setStatus);
@@ -72,6 +81,7 @@ export default function App() {
       setMessages((prev) => [m, ...prev.filter((x) => x.id !== m.id)].sort((a, b) => b.timestamp - a.timestamp)),
     );
     socket.on('lead', upsertLead);
+    socket.on('google', setGoogle);
     socket.on('lead-removed', (id) => setLeads((prev) => prev.filter((l) => l.id !== id)));
     socket.on('leads-reload', loadLeads);
     socket.on('auto-reply', (r) => setReplies((prev) => [r, ...prev].slice(0, 200)));
@@ -140,7 +150,7 @@ export default function App() {
       )}
 
       {view === 'leads' && (
-        <LeadsBoard leads={leads} statuses={statuses} settings={settings} onChange={upsertLead} />
+        <LeadsBoard leads={leads} statuses={statuses} settings={settings} google={google} onChange={upsertLead} />
       )}
 
       {view === 'settings' && (
@@ -148,6 +158,7 @@ export default function App() {
           <StatusPanel status={status} onAction={loadAll} />
           <TermsPanel settings={settings} onSave={saveSettings} matchCount={matchCount} />
           <LeadSettingsPanel settings={settings} onSave={saveSettings} />
+          <CalendarPanel settings={settings} onSave={saveSettings} google={google} onGoogle={setGoogle} />
           <AutoReplyPanel settings={settings} onSave={saveSettings} />
         </main>
       )}

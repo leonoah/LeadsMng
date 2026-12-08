@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import MeetingSection from './MeetingSection.jsx';
 import { fmtDateTime, toLocalInput, fromLocalInput, waLink, leadFlags, timeAgo } from '../leadUtils.js';
 
-export default function LeadDrawer({ id, statuses, settings, onClose, onChange, onRemoved }) {
+export default function LeadDrawer({ id, statuses, settings, google, onClose, onChange, onRemoved }) {
   const [data, setData] = useState(null);
   const [note, setNote] = useState('');
   const [reply, setReply] = useState('');
@@ -133,6 +134,16 @@ export default function LeadDrawer({ id, statuses, settings, onClose, onChange, 
               </label>
             </div>
             <p className="muted small">פנייה ראשונה: {fmtDateTime.format(new Date(lead.createdAt * 1000))}</p>
+
+            <MeetingSection
+              lead={lead}
+              settings={settings}
+              google={google}
+              onLead={(l) => {
+                setData((d) => ({ ...d, lead: l }));
+                onChange(l);
+              }}
+            />
 
             <h3>הערות</h3>
             <form className="row" onSubmit={addNote}>

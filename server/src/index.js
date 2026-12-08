@@ -11,6 +11,7 @@ import { buildWorkbook, writeAutoExcel, AUTO_EXCEL_FILE } from './excel.js';
 import * as wa from './whatsapp.js';
 import { getLog as getAutoReplyLog } from './autoreply.js';
 import * as leads from './leads.js';
+import * as google from './google.js';
 import { buildLeadsWorkbook } from './excel.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -158,6 +159,119 @@ app.post('/api/leads/:id/send', async (req, res) => {
     res.status(409).json({ error: err.message });
   }
 });
+
+// ---------- Google Calendar ----------
+const calCfg = () => store.getSettings().calendar;
+const isLocalUrl = (u) => {
+  try {
+    return ['localhost', '127.0.0.1'].includes(new URL(u).hostname);
+  } catch {
+    return false;
+  }
+};
+
+app.get('/api/google/status', (req, res) => res.json(google.getStatus()));
+
+app.put('/api/google/credentials', (req, res) => res.json(google.setCredentials(req.body || {})));
+
+app.post('/api/google/disconnect', (req, res) => res.json(google.disconnect()));
+
+// Opened in the browser: redirects to Google's consent screen.
+app.get('/api/google/connect', (req, res) => {
+  const returnTo = isLocalUrl(req.query.returnTo) ? req.query.returnTo : `http://localhost:${PORT}/`;
+  try {
+    res.redirect(google.authUrl(`http://localhost:${PORT}/api/google/callback`, returnTo));
+  } catch (err) {
+    res.status(400).send(err.message);
+  }
+});
+
+app.get('/api/google/callback', async (req, res) => {
+  try {
+    const back = await google.handleCallback(req.query);
+    io.emit('google', google.getStatus());
+    res.redirect(`${back}${back.includes('?') ? '&' : '?'}google=connected`);
+  } catch (err) {
+    res.status(400).send(`<p dir="rtl">החיבור ליומן Google נכשל: ${String(err.message).replace(/</g, '&lt;')}</p>`);
+  }
+});
+
+app.get('/api/calendar/events', async (req, res) => {
+  try {
+    res.json(await google.listEvents(calCfg(), Number(req.query.from), Number(req.query.to)));
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+app.post('/api/leads/:id/meeting', async (req, res) => {
+  const lead = leads.getLead(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  const cfg = calCfg();
+  const start = Math.floor(Number(req.body?.start));
+  const duration = Number(req.body?.durationMinutes) || cfg.durationMinutes;
+  if (!start) return res.status(400).json({ error: 'Missing start time' });
+  const name = lead.name || lead.number;
+  try {
+    if (lead.meeting?.eventId) await google.deleteEvent(cfg, lead.meeting.eventId); // rescheduling
+    const ev = await google.createEvent(cfg, {
+      title: (req.body?.title || cfg.title).replaceAll('{name}', name),
+      description: [`טלפון: +${lead.number}`, `וואטסאפ: https://wa.me/${lead.number}`, lead.campaign && `קמפיין: ${lead.campaign}`, req.body?.notes]
+        .filter(Boolean)
+        .join('\n'),
+      start,
+      end: start + duration * 60,
+      addMeet: req.body?.addMeet ?? cfg.addMeet,
+      location: cfg.location,
+    });
+    const meeting = { ...ev, start, end: start + duration * 60, bookedAt: Math.floor(Date.now() / 1000), reminded: false };
+    const updated = leads.updateLead(lead.id, { meeting, status: 'meeting' });
+    let confirmation = null;
+    if (req.body?.sendConfirmation ?? cfg.sendConfirmation) {
+      const text = google.renderMeetingMessage(cfg.confirmationMessage, { name: lead.name, start, link: ev.meetLink, location: cfg.location }, cfg.timeZone);
+      try {
+        await wa.sendText(lead.id, text);
+        confirmation = { ok: true };
+      } catch (err) {
+        confirmation = { ok: false, error: err.message };
+      }
+    }
+    emitLead(updated);
+    res.json({ lead: leadOut(updated), confirmation });
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+app.delete('/api/leads/:id/meeting', async (req, res) => {
+  const lead = leads.getLead(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  try {
+    if (lead.meeting?.eventId) await google.deleteEvent(calCfg(), lead.meeting.eventId);
+    const updated = leads.updateLead(lead.id, { meeting: null, ...(lead.status === 'meeting' ? { status: 'talking' } : {}) });
+    emitLead(updated);
+    res.json(leadOut(updated));
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+// WhatsApp reminders before meetings, checked every minute.
+setInterval(async () => {
+  const cfg = calCfg();
+  if (!cfg.sendReminder || wa.getStatus().status !== 'ready') return;
+  for (const lead of leads.getLeads(store.getSettings().leads)) {
+    if (!google.reminderDue(lead.meeting, cfg.reminderHours)) continue;
+    const text = google.renderMeetingMessage(cfg.reminderMessage, { name: lead.name, start: lead.meeting.start, link: lead.meeting.meetLink, location: cfg.location }, cfg.timeZone);
+    try {
+      await wa.sendText(lead.id, text);
+      emitLead(leads.updateLead(lead.id, { meeting: { ...lead.meeting, reminded: true } }));
+      console.log(`[reminder] sent to ${lead.name || lead.number}`);
+    } catch (err) {
+      console.warn('[reminder] failed:', err.message);
+    }
+  }
+}, 60 * 1000);
 
 app.get('/api/auto-replies', (req, res) => res.json(getAutoReplyLog()));
 

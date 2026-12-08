@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime } from '../leadUtils.js';
 import LeadDrawer from './LeadDrawer.jsx';
 
-export default function LeadsBoard({ leads, statuses, settings, onChange }) {
+export default function LeadsBoard({ leads, statuses, settings, google, onChange }) {
   const [q, setQ] = useState('');
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -128,6 +128,7 @@ export default function LeadsBoard({ leads, statuses, settings, onChange }) {
           id={selected}
           statuses={statuses}
           settings={settings}
+          google={google}
           onClose={() => setSelected(null)}
           onChange={onChange}
         />
