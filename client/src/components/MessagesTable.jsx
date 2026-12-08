@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react';
+
+const PAGE = 200;
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function Highlight({ text, terms }) {
+  if (!terms?.length || !text) return text || null;
+  const re = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi');
+  const lower = terms.map((t) => t.toLowerCase());
+  return text.split(re).map((part, i) => (lower.includes(part.toLowerCase()) ? <mark key={i}>{part}</mark> : part));
+}
+
+const fmt = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
+
+export default function MessagesTable({ rows, terms }) {
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [rows.length === 0]);
+
+  if (!rows.length) return <div className="empty">אין הודעות להצגה.</div>;
+
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>תאריך</th>
+            <th>צ'אט</th>
+            <th>שולח</th>
+            <th>הודעה</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, limit).map((m) => (
+            <tr key={m.id} className={m.fromMe ? 'mine' : ''}>
+              <td className="nowrap">{fmt.format(new Date(m.timestamp * 1000))}</td>
+              <td>
+                {m.isGroup && <span title="קבוצה">👥 </span>}
+                {m.chatName}
+              </td>
+              <td>
+                <div>{m.senderName}</div>
+                {!m.fromMe && <small className="muted ltr">{m.senderNumber}</small>}
+              </td>
+              <td className="body">
+                {m.body ? <Highlight text={m.body} terms={terms} /> : <span className="muted">[{m.type}]</span>}
+                {m.hasMedia && m.body && <span className="muted"> 📎</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > limit && (
+        <button className="btn more" onClick={() => setLimit(limit + PAGE)}>
+          הצג עוד ({rows.length - limit} נותרו)
+        </button>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,180 @@
+// WhatsApp connection using whatsapp-web.js (runs WhatsApp Web in a headless Chrome).
+// The session is saved in server/.wwebjs_auth, so the QR code is needed only once.
+import { EventEmitter } from 'node:events';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
+import wweb from 'whatsapp-web.js';
+import { getSettings, upsertMessage } from './store.js';
+
+const { Client, LocalAuth } = wweb;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Message types that carry no useful text for lead tracking.
+const SKIP_TYPES = new Set(['e2e_notification', 'notification_template', 'protocol', 'gp2', 'call_log', 'revoked', 'ciphertext']);
+
+export const events = new EventEmitter();
+
+const state = {
+  status: 'starting', // starting | qr | authenticated | ready | disconnected | error
+  qr: null,           // data URL of the QR image
+  me: null,           // { name, number }
+  history: null,      // { done, total } while loading history
+  error: null,
+};
+
+function setState(patch) {
+  Object.assign(state, patch);
+  events.emit('status', getStatus());
+}
+
+export function getStatus() {
+  return { ...state };
+}
+
+const client = new Client({
+  authStrategy: new LocalAuth({ dataPath: path.resolve(__dirname, '..', '.wwebjs_auth') }),
+  puppeteer: {
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  },
+});
+
+function numberOf(jid) {
+  return String(jid || '').split('@')[0].split(':')[0];
+}
+
+/** Converts a whatsapp-web.js Message (+ its Chat) to the plain record we store. */
+function toRecord(msg, chat) {
+  const isGroup = Boolean(chat?.isGroup);
+  const senderJid = msg.fromMe ? client.info?.wid?._serialized : (msg.author || msg.from);
+  const notifyName = msg._data?.notifyName;
+  let senderName;
+  if (msg.fromMe) senderName = 'אני';
+  else if (isGroup) senderName = notifyName || numberOf(senderJid);
+  else senderName = chat?.name || notifyName || numberOf(senderJid);
+  return {
+    id: msg.id?._serialized,
+    chatId: chat?.id?._serialized || (msg.fromMe ? msg.to : msg.from),
+    chatName: chat?.name || numberOf(msg.fromMe ? msg.to : msg.from),
+    isGroup,
+    fromMe: Boolean(msg.fromMe),
+    senderName,
+    senderNumber: numberOf(senderJid),
+    type: msg.type,
+    hasMedia: Boolean(msg.hasMedia),
+    body: msg.body || '',
+    timestamp: msg.timestamp || Math.floor(Date.now() / 1000),
+  };
+}
+
+function shouldKeep(msg, chat) {
+  if (!msg?.id?._serialized) return false;
+  if (msg.isStatus || msg.from === 'status@broadcast') return false;
+  if (SKIP_TYPES.has(msg.type)) return false;
+  if (chat?.isGroup && !getSettings().includeGroups) return false;
+  return true;
+}
+
+async function loadHistory() {
+  const perChat = getSettings().historyPerChat;
+  if (!perChat) return;
+  let chats = await client.getChats();
+  chats = chats.filter((c) => c.id?._serialized !== 'status@broadcast' && (getSettings().includeGroups || !c.isGroup));
+  setState({ history: { done: 0, total: chats.length } });
+  let added = 0;
+  for (let i = 0; i < chats.length; i++) {
+    const chat = chats[i];
+    try {
+      const msgs = await chat.fetchMessages({ limit: perChat });
+      for (const msg of msgs) {
+        if (shouldKeep(msg, chat) && upsertMessage(toRecord(msg, chat))) added++;
+      }
+    } catch (err) {
+      console.warn(`[wa] could not load history of "${chat.name}":`, err.message);
+    }
+    setState({ history: { done: i + 1, total: chats.length } });
+  }
+  setState({ history: null });
+  console.log(`[wa] history loaded from ${chats.length} chats, ${added} new messages`);
+  events.emit('history-loaded', { added });
+}
+
+client.on('qr', async (qr) => {
+  console.log('[wa] scan the QR code in the web UI (WhatsApp > Linked devices > Link a device)');
+  setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 280 }) });
+});
+
+client.on('authenticated', () => setState({ status: 'authenticated', qr: null }));
+
+client.on('auth_failure', (m) => setState({ status: 'error', error: `Authentication failed: ${m}` }));
+
+client.on('ready', async () => {
+  const info = client.info;
+  setState({ status: 'ready', qr: null, error: null, me: { name: info?.pushname, number: info?.wid?.user } });
+  console.log(`[wa] connected as ${info?.pushname} (${info?.wid?.user})`);
+  try {
+    await loadHistory();
+  } catch (err) {
+    console.error('[wa] history load failed:', err);
+    setState({ history: null });
+  }
+});
+
+// 'message_create' fires for every new message, both received and sent by you.
+client.on('message_create', async (msg) => {
+  try {
+    const chat = await msg.getChat();
+    if (!shouldKeep(msg, chat)) return;
+    const rec = toRecord(msg, chat);
+    upsertMessage(rec);
+    events.emit('message', rec);
+  } catch (err) {
+    console.warn('[wa] failed to handle message:', err.message);
+  }
+});
+
+client.on('disconnected', (reason) => {
+  console.warn('[wa] disconnected:', reason);
+  setState({ status: 'disconnected', me: null, error: String(reason) });
+  // Start again so a new QR code is shown.
+  setTimeout(() => start(), 3000);
+});
+
+export async function start() {
+  setState({ status: 'starting', error: null });
+  try {
+    await client.initialize();
+  } catch (err) {
+    console.error('[wa] failed to start:', err);
+    setState({ status: 'error', error: err.message });
+  }
+}
+
+export async function reloadHistory() {
+  if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
+  if (state.history) return; // already running
+  loadHistory().catch((err) => console.error('[wa] history load failed:', err));
+}
+
+export async function logout() {
+  try {
+    await client.logout();
+  } catch (err) {
+    console.warn('[wa] logout:', err.message);
+  }
+}
+
+export async function stop() {
+  try {
+    await client.destroy();
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function restart() {
+  await stop();
+  start();
+}

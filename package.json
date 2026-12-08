@@ -1,0 +1,16 @@
+{
+  "name": "leadsmng",
+  "private": true,
+  "version": "1.0.0",
+  "description": "WhatsApp message tracker: listen to your WhatsApp, filter messages by search text, export to Excel",
+  "workspaces": ["server", "client"],
+  "scripts": {
+    "dev": "concurrently -n server,client -c green,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm run build && npm run start -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "engines": { "node": ">=18" }
+}
