@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../api.js';
+import { api, apiHref } from '../api.js';
 import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime } from '../leadUtils.js';
 import LeadDrawer from './LeadDrawer.jsx';
 
@@ -61,7 +61,7 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
         <button className="btn" onClick={rescan} title="יוצר לידים מהודעות שכבר נשמרו, לפי ההגדרות הנוכחיות">
           סרוק הודעות קיימות
         </button>
-        <a className={`btn primary ${leads.length ? '' : 'disabled'}`} href="/api/leads/export">
+        <a className={`btn primary ${leads.length ? '' : 'disabled'}`} href={apiHref('/api/leads/export')}>
           ⬇ ייצוא לידים לאקסל
         </a>
       </div>

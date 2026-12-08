@@ -2,15 +2,33 @@
   "name": "leadsmng",
   "private": true,
   "version": "1.0.0",
-  "description": "WhatsApp message tracker: listen to your WhatsApp, filter messages by search text, export to Excel",
-  "workspaces": ["server", "client"],
+  "description": "WhatsApp lead manager: leads board, auto-reply, Google Calendar meetings, Excel export",
+  "type": "module",
   "scripts": {
-    "dev": "concurrently -n server,client -c green,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
-    "build": "npm run build -w client",
-    "start": "npm run build && npm run start -w server"
+    "dev": "concurrently -n server,web -c green,cyan \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "node --watch-path=server server/index.js",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "vite build && node server/index.js",
+    "server": "node server/index.js",
+    "preview": "vite preview",
+    "test": "node --test \"server/**/*.test.js\""
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
+    "whatsapp-web.js": "^1.34.8"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^9.2.1",
+    "vite": "^8.4.1"
   },
   "engines": { "node": ">=18" }
 }

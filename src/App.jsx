@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, exportUrl } from './api.js';
-import { filterMessages } from '../../server/src/matcher.js';
+import { api, exportUrl, API_URL, AuthError, getToken, setToken } from './api.js';
+import { filterMessages } from '../server/matcher.js';
 import StatusPanel from './components/StatusPanel.jsx';
 import TermsPanel from './components/TermsPanel.jsx';
 import MessagesTable from './components/MessagesTable.jsx';
@@ -27,6 +27,9 @@ export default function App() {
   const [chatId, setChatId] = useState('');
   const [error, setError] = useState('');
   const [google, setGoogle] = useState({});
+  const [needLogin, setNeedLogin] = useState(false);
+  const [password, setPassword] = useState('');
+  const [session, setSession] = useState(0); // bump to reconnect after login
 
   async function loadLeads() {
     setLeads(await api('/api/leads'));
@@ -52,7 +55,8 @@ export default function App() {
       setStatuses(meta.statuses);
       setError('');
     } catch (e) {
-      setError(`אין חיבור לשרת: ${e.message}`);
+      if (e instanceof AuthError) setNeedLogin(true);
+      else setError(`אין חיבור לשרת: ${e.message}`);
     }
   }
 
@@ -73,7 +77,7 @@ export default function App() {
       history.replaceState(null, '', location.pathname);
     }
     loadAll();
-    const socket = io();
+    const socket = io(API_URL || undefined, { auth: { token: getToken() } });
     socket.on('status', setStatus);
     socket.on('settings', setSettings);
     socket.on('reload', loadAll);
@@ -86,9 +90,27 @@ export default function App() {
     socket.on('leads-reload', loadLeads);
     socket.on('auto-reply', (r) => setReplies((prev) => [r, ...prev].slice(0, 200)));
     socket.on('connect', () => setError(''));
-    socket.on('connect_error', () => setError('אין חיבור לשרת. האם השרת רץ? (npm run dev)'));
+    socket.on('connect_error', (err) => {
+      if (err.message === 'unauthorized') setNeedLogin(true);
+      else setError('אין חיבור לשרת. האם השרת רץ? (npm run dev)');
+    });
     return () => socket.disconnect();
-  }, []);
+  }, [session]);
+
+  async function login(e) {
+    e.preventDefault();
+    setToken(password);
+    try {
+      await api('/api/status');
+      setNeedLogin(false);
+      setPassword('');
+      setSession((n) => n + 1);
+    } catch (err) {
+      setToken('');
+      alert(err instanceof AuthError ? 'סיסמה שגויה' : err.message);
+    }
+  }
+
 
   async function saveSettings(patch) {
     try {
@@ -116,6 +138,19 @@ export default function App() {
     [messages, settings.terms],
   );
   const needsQr = status.status === 'qr' || status.status === 'error' || status.status === 'disconnected';
+
+  if (needLogin) {
+    return (
+      <div className="login">
+        <form className="card" onSubmit={login}>
+          <h2>LeadsMng</h2>
+          <p className="muted">השרת מוגן בסיסמה (ACCESS_TOKEN).</p>
+          <input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="סיסמה" />
+          <button className="btn primary">כניסה</button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="app">

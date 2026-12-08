@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, apiHref } from '../api.js';
 
 export default function CalendarPanel({ settings, onSave, google, onGoogle }) {
   const cfg = settings.calendar || {};
@@ -12,7 +12,7 @@ export default function CalendarPanel({ settings, onSave, google, onGoogle }) {
 
   const set = (k, v) => setDraft({ ...draft, [k]: v });
   const dirty = JSON.stringify(draft) !== JSON.stringify(cfg);
-  const redirectUri = `${location.protocol}//${location.hostname}:3001/api/google/callback`;
+  const redirectUri = google.redirectUri || '';
 
   async function saveCreds() {
     onGoogle(await api('/api/google/credentials', { method: 'PUT', body: { clientId, clientSecret } }));
@@ -24,7 +24,7 @@ export default function CalendarPanel({ settings, onSave, google, onGoogle }) {
     onGoogle(await api('/api/google/disconnect', { method: 'POST' }));
   }
 
-  const connectHref = `/api/google/connect?returnTo=${encodeURIComponent(location.origin + location.pathname)}`;
+  const connectHref = apiHref('/api/google/connect', { returnTo: location.origin + location.pathname });
 
   return (
     <div className={`card ${google.connected ? 'card-on' : ''}`}>

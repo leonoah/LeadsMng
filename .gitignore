@@ -1,8 +1,10 @@
 node_modules/
-client/dist/
-server/data/
+dist/
+data/
 .wwebjs_auth/
 .wwebjs_cache/
 .env
+.env.local
 *.log
 .DS_Store
+.vercel

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { apiHref } from '../api.js';
 
 export default function TermsPanel({ settings, onSave, matchCount }) {
   const [input, setInput] = useState('');
@@ -52,11 +53,11 @@ export default function TermsPanel({ settings, onSave, matchCount }) {
         <span>
           עדכן אוטומטית קובץ אקסל עם ההודעות שנמצאו
           <br />
-          <code>server/data/matches.xlsx</code>
+          <code>data/matches.xlsx</code>
         </span>
       </label>
       {settings.autoExcel && (
-        <a className="link" href="/api/auto-excel">
+        <a className="link" href={apiHref('/api/auto-excel')}>
           הורד את הקובץ המתעדכן
         </a>
       )}
