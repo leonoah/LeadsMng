@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import MeetingSection from './MeetingSection.jsx';
-import { fmtDateTime, toLocalInput, fromLocalInput, waLink, leadFlags, timeAgo } from '../leadUtils.js';
+import { fmtDateTime, toLocalInput, fromLocalInput, waLink, leadFlags, timeAgo, formatPhone } from '../leadUtils.js';
 
 export default function LeadDrawer({ id, statuses, settings, google, onClose, onChange, onRemoved }) {
   const [data, setData] = useState(null);
@@ -90,11 +90,28 @@ export default function LeadDrawer({ id, statuses, settings, google, onClose, on
         ) : (
           <>
             <div className="drawer-head">
-              <div>
-                <input className="title-input" defaultValue={lead.name} placeholder="שם הליד" onBlur={(e) => e.target.value !== lead.name && patch({ name: e.target.value })} />
-                <a className="ltr link" href={waLink(lead.number)} target="_blank" rel="noreferrer">
-                  {lead.number}
-                </a>
+              <div className="lead-head">
+                <input
+                  key={lead.name}
+                  className="title-input"
+                  defaultValue={lead.name}
+                  placeholder="✎ הוסף שם ללקוח"
+                  title="לחץ כדי לערוך את השם"
+                  onBlur={(e) => e.target.value.trim() !== (lead.name || '') && patch({ name: e.target.value.trim() })}
+                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                />
+                <div className="lead-sub">
+                  {lead.numberResolved === false ? (
+                    <span className="muted small">מספר הטלפון עוד לא זוהה (וואטסאפ מסתיר אותו). הוא יתעדכן כשהמערכת מחוברת.</span>
+                  ) : (
+                    <a className="ltr link" href={waLink(lead.number)} target="_blank" rel="noreferrer">
+                      📞 {formatPhone(lead.number)}
+                    </a>
+                  )}
+                  {lead.profileName && lead.profileName !== lead.name && (
+                    <span className="muted small">שם בפרופיל וואטסאפ: {lead.profileName}</span>
+                  )}
+                </div>
               </div>
               <button className="btn" onClick={onClose}>
                 ✕

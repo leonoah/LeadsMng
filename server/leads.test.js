@@ -61,3 +61,19 @@ test('update, notes and invalid status', () => {
   assert.equal(L.getLead(base.chatId).notes.length, 1);
   L.flush();
 });
+
+test('names: phone-looking names are replaced, manual names are kept, @lid numbers get resolved', () => {
+  assert.equal(L.isRealName('+972 54-667-0766'), false);
+  assert.equal(L.isRealName('מייק'), true);
+  const c = '280208095592677@lid';
+  L.processMessage({ ...base, chatId: c, senderName: '+972 54-667-0766', senderNumber: '280208095592677', numberResolved: false }, { cfg, terms: [], live: true });
+  assert.equal(L.getLead(c).name, '');
+  assert.equal(L.getLead(c).numberResolved, false);
+  L.processMessage({ ...base, chatId: c, senderName: 'Mike', senderNumber: '972546670766', numberResolved: true, timestamp: 2000 }, { cfg, terms: [], live: true });
+  assert.equal(L.getLead(c).name, 'Mike');
+  assert.equal(L.getLead(c).number, '972546670766');
+  L.updateLead(c, { name: 'מייק כהן' });
+  L.processMessage({ ...base, chatId: c, senderName: 'Other', timestamp: 3000 }, { cfg, terms: [], live: true });
+  assert.equal(L.getLead(c).name, 'מייק כהן');
+  L.flush();
+});

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatPhone } from '../leadUtils.js';
 
 const PAGE = 200;
 
@@ -43,7 +44,7 @@ export default function MessagesTable({ rows, terms, leadIds, onAddLead }) {
               </td>
               <td>
                 <div>{m.senderName}</div>
-                {!m.fromMe && <small className="muted ltr">{m.senderNumber}</small>}
+                {!m.fromMe && m.numberResolved !== false && <small className="muted ltr">{formatPhone(m.senderNumber)}</small>}
               </td>
               <td className="body">
                 {m.body ? <Highlight text={m.body} terms={terms} /> : <span className="muted">[{m.type}]</span>}

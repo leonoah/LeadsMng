@@ -72,8 +72,9 @@ wa.events.on('message', (m) => {
 });
 wa.events.on('lead', (lead) => io.emit('lead', lead));
 wa.events.on('auto-reply', (entry) => io.emit('auto-reply', entry));
-wa.events.on('history-loaded', () => {
+wa.events.on('history-loaded', async () => {
   io.emit('reload');
+  for (const l of leads.getLeads(leadCfg())) await enrichLead(l); // names/numbers for older leads
   refreshAutoExcel();
 });
 
@@ -141,9 +142,32 @@ app.post('/api/leads', (req, res) => {
   res.json(leadOut(lead));
 });
 
-app.get('/api/leads/:id', (req, res) => {
-  const lead = leads.getLead(req.params.id);
+// Fills in a missing name / phone number from WhatsApp (contact name, profile name, and @lid -> phone).
+async function enrichLead(lead) {
+  if (wa.getStatus().status !== 'ready') return lead;
+  const needName = !lead.nameManual && !leads.isRealName(lead.name);
+  const needNumber = lead.numberResolved === false;
+  if (!needName && !needNumber && lead.profileName !== undefined) return lead;
+  try {
+    const info = await wa.contactInfo(lead.id);
+    const patch = { profileName: info.pushname || '' };
+    if (needName && (info.name || info.pushname)) {
+      Object.assign(leads.getLead(lead.id), { name: info.name || info.pushname });
+    }
+    if (needNumber && info.number) patch.number = info.number;
+    if (needName && !info.name && !info.pushname) patch.profileName = '';
+    const updated = leads.updateLead(lead.id, patch);
+    emitLead(updated);
+    return updated;
+  } catch {
+    return lead;
+  }
+}
+
+app.get('/api/leads/:id', async (req, res) => {
+  let lead = leads.getLead(req.params.id);
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  lead = await enrichLead(lead);
   res.json({ lead: leadOut(lead), messages: store.getChatMessages(req.params.id) });
 });
 

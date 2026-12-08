@@ -48,3 +48,19 @@ export function toLocalInput(ts) {
 export function fromLocalInput(v) {
   return v ? Math.floor(new Date(v).getTime() / 1000) : null;
 }
+
+/** "972546670766" -> "+972 54-667-0766" (Israeli numbers), otherwise "+<digits>". */
+export function formatPhone(number) {
+  const d = String(number || '').replace(/\D/g, '');
+  if (!d) return '';
+  const il = d.match(/^972(\d{2})(\d{3})(\d{4})$/);
+  if (il) return `+972 ${il[1]}-${il[2]}-${il[3]}`;
+  return `+${d}`;
+}
+
+/** Name to show for a lead: its name, else its phone number. */
+export function leadTitle(lead) {
+  if (lead.name) return lead.name;
+  if (lead.numberResolved === false) return 'ללא שם';
+  return formatPhone(lead.number);
+}

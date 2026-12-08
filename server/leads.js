@@ -15,6 +15,9 @@ export const STATUSES = [
   { id: 'lost', label: 'לא רלוונטי' },
 ];
 const STATUS_IDS = new Set(STATUSES.map((s) => s.id));
+const PHONE_LIKE = /^[+\d\s().-]*$/;
+/** A usable person name (not empty, not a phone number). */
+export const isRealName = (n) => Boolean(n) && !PHONE_LIKE.test(String(n));
 
 export const DEFAULT_LEAD_SETTINGS = {
   autoCreate: 'matches', // 'matches' = incoming message that contains a search text, 'all' = any new private chat, 'off'
@@ -35,6 +38,21 @@ function load() {
   }
 }
 const leads = load(); // chatId -> lead
+
+// Older leads (before names were resolved) may have WhatsApp's internal id as number and the
+// phone number as name. Fix them once: the phone-looking name is the real number.
+for (const l of Object.values(leads)) {
+  const internalId = l.id.endsWith('@lid') && l.number === l.id.split('@')[0];
+  if (internalId) l.numberResolved = false;
+  if (l.name && !isRealName(l.name)) {
+    const digits = l.name.replace(/\D/g, '');
+    if (l.numberResolved === false && digits.length >= 8) {
+      l.number = digits;
+      l.numberResolved = true;
+    }
+    l.name = '';
+  }
+}
 
 let timer = null;
 function save() {
@@ -98,8 +116,9 @@ function newLead(rec, cfg) {
   const now = Math.floor(Date.now() / 1000);
   return {
     id: rec.chatId,
-    name: /^\d+$/.test(rec.senderName || '') ? '' : rec.senderName || '',
+    name: isRealName(rec.senderName) ? rec.senderName : '',
     number: rec.senderNumber,
+    numberResolved: rec.numberResolved !== false,
     source,
     campaign,
     status: 'new',
@@ -145,8 +164,13 @@ export function processMessage(rec, { cfg, terms, live }) {
       lead.firstMessage = rec.body;
       changed = true;
     }
-    if (!lead.name && rec.senderName && !/^\d+$/.test(rec.senderName)) {
+    if (!lead.nameManual && !isRealName(lead.name) && isRealName(rec.senderName)) {
       lead.name = rec.senderName;
+      changed = true;
+    }
+    if (rec.numberResolved !== false && rec.senderNumber && (lead.numberResolved === false || !lead.number)) {
+      lead.number = rec.senderNumber;
+      lead.numberResolved = true;
       changed = true;
     }
     if ((live || !lead.statusManual) && lead.status === 'replied') {
@@ -198,6 +222,12 @@ export function updateLead(id, patch) {
     lead.statusManual = true; // history scans no longer move this lead automatically
   }
   for (const k of ['name', 'source', 'campaign']) if (patch[k] !== undefined) lead[k] = String(patch[k]).slice(0, 200);
+  if (patch.name !== undefined) lead.nameManual = Boolean(String(patch.name).trim());
+  if (patch.number !== undefined && String(patch.number).replace(/\D/g, '')) {
+    lead.number = String(patch.number).replace(/\D/g, '');
+    lead.numberResolved = true;
+  }
+  if (patch.profileName !== undefined) lead.profileName = String(patch.profileName).slice(0, 200);
   if (patch.followUpAt !== undefined) lead.followUpAt = patch.followUpAt ? Math.floor(Number(patch.followUpAt)) || null : null;
   if (patch.meeting !== undefined) lead.meeting = patch.meeting;
   lead.updatedAt = Math.floor(Date.now() / 1000);

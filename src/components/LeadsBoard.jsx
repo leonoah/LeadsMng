@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, apiHref } from '../api.js';
-import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime } from '../leadUtils.js';
+import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime, formatPhone, leadTitle } from '../leadUtils.js';
 import LeadDrawer from './LeadDrawer.jsx';
 
 export default function LeadsBoard({ leads, statuses, settings, google, onChange }) {
@@ -24,7 +24,7 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
       .filter((l) => {
         if (onlyAttention && !l.overdue && !l.followUpDue) return false;
         if (!query) return true;
-        return `${l.name} ${l.number} ${l.campaign} ${l.source} ${l.firstMessage}`.toLowerCase().includes(query);
+        return `${l.name} ${l.profileName || ''} ${l.number} ${formatPhone(l.number)} ${l.campaign} ${l.source} ${l.firstMessage}`.toLowerCase().includes(query);
       });
   }, [leads, q, onlyAttention, sla]);
 
@@ -102,8 +102,8 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)}
                   onClick={() => setSelected(l.id)}
                 >
-                  <div className="lead-name">{l.name || l.number}</div>
-                  {l.name && <div className="muted ltr">{l.number}</div>}
+                  <div className="lead-name">{leadTitle(l)}</div>
+                  {l.name && l.numberResolved !== false && <div className="muted ltr">{formatPhone(l.number)}</div>}
                   <div className="tags">
                     <span className="tag">{l.source}</span>
                     {l.campaign && <span className="tag">{l.campaign}</span>}

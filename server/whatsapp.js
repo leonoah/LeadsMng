@@ -55,23 +55,81 @@ function numberOf(jid) {
   return String(jid || '').split('@')[0].split(':')[0];
 }
 
+const PHONE_LIKE = /^[+\d\s().-]+$/; // "+972 54-667-0766" is a number, not a name
+
+// ---------- Contact names and phone numbers ----------
+// Unsaved contacts show up with their number as chat name, and newer WhatsApp accounts are
+// identified by an internal id ("...@lid") instead of the phone number. Resolve both once per contact.
+const contactCache = new Map(); // jid -> { name, pushname, number }
+
+export async function contactInfo(jid) {
+  if (!jid) return { name: '', pushname: '', number: '' };
+  if (contactCache.has(jid)) return contactCache.get(jid);
+  const info = { name: '', pushname: '', number: jid.endsWith('@lid') ? '' : numberOf(jid) };
+  try {
+    const c = await client.getContactById(jid);
+    info.name = c.isMyContact && c.name && !PHONE_LIKE.test(c.name) ? c.name : '';
+    info.pushname = c.pushname || c.verifiedName || '';
+    if (!info.number && c.number && !jid.endsWith('@lid')) info.number = c.number;
+  } catch {
+    /* unknown contact */
+  }
+  if (jid.endsWith('@lid')) {
+    try {
+      const [r] = await client.getContactLidAndPhone([jid]);
+      if (r?.pn) info.number = numberOf(r.pn);
+    } catch {
+      /* not resolvable */
+    }
+  }
+  contactCache.set(jid, info);
+  return info;
+}
+
+/** Best display name for a contact: your saved name, then their WhatsApp profile name. */
+const displayName = (info, fallback) => info.name || info.pushname || (fallback && !PHONE_LIKE.test(fallback) ? fallback : '');
+
 /** Converts a whatsapp-web.js Message (+ its Chat) to the plain record we store. */
-function toRecord(msg, chat) {
+async function toRecord(msg, chat) {
   const isGroup = Boolean(chat?.isGroup);
-  const senderJid = msg.fromMe ? client.info?.wid?._serialized : (msg.author || msg.from);
+  const chatId = chat?.id?._serialized || (msg.fromMe ? msg.to : msg.from);
+  const senderJid = msg.fromMe ? client.info?.wid?._serialized : msg.author || msg.from;
   const notifyName = msg._data?.notifyName;
+
+  let chatName = chat?.name || '';
   let senderName;
-  if (msg.fromMe) senderName = 'אני';
-  else if (isGroup) senderName = notifyName || numberOf(senderJid);
-  else senderName = chat?.name || notifyName || numberOf(senderJid);
+  let senderNumber = numberOf(senderJid);
+  let numberResolved = !String(senderJid || '').endsWith('@lid');
+  if (msg.fromMe) {
+    senderName = 'אני';
+  } else {
+    const info = await contactInfo(senderJid);
+    senderName = displayName(info, notifyName) || info.number || senderNumber;
+    if (info.number) {
+      senderNumber = info.number;
+      numberResolved = true;
+    }
+  }
+  if (!isGroup) {
+    const peer = await contactInfo(chatId);
+    // For an unsaved contact WhatsApp shows the phone number as the chat name: use it if nothing better.
+    const fromChatName = PHONE_LIKE.test(chatName) ? chatName.replace(/\D/g, '') : '';
+    if (!peer.number && fromChatName.length >= 8) peer.number = fromChatName;
+    if (!msg.fromMe && !numberResolved && peer.number) {
+      senderNumber = peer.number;
+      numberResolved = true;
+    }
+    chatName = displayName(peer, chatName) || peer.number || chatName || numberOf(chatId);
+  }
   return {
     id: msg.id?._serialized,
-    chatId: chat?.id?._serialized || (msg.fromMe ? msg.to : msg.from),
-    chatName: chat?.name || numberOf(msg.fromMe ? msg.to : msg.from),
+    chatId,
+    chatName: chatName || numberOf(chatId),
     isGroup,
     fromMe: Boolean(msg.fromMe),
     senderName,
-    senderNumber: numberOf(senderJid),
+    senderNumber,
+    numberResolved, // false = senderNumber is WhatsApp's internal id, not a phone number
     type: msg.type,
     hasMedia: Boolean(msg.hasMedia),
     body: msg.body || '',
@@ -100,7 +158,7 @@ async function loadHistory() {
       const msgs = await chat.fetchMessages({ limit: perChat });
       for (const msg of msgs) {
         if (!shouldKeep(msg, chat)) continue;
-        const rec = toRecord(msg, chat);
+        const rec = await toRecord(msg, chat);
         if (upsertMessage(rec)) added++;
         trackLead(rec, false);
       }
@@ -141,7 +199,7 @@ client.on('message_create', async (msg) => {
   try {
     const chat = await msg.getChat();
     if (!shouldKeep(msg, chat)) return;
-    const rec = toRecord(msg, chat);
+    const rec = await toRecord(msg, chat);
     upsertMessage(rec);
     events.emit('message', rec);
     trackLead(rec, true);

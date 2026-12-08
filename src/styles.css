@@ -149,3 +149,6 @@ textarea { font: inherit; width: 100%; padding: 0.45rem 0.6rem; border: 1px soli
 .inline-num { width: 64px; padding: 0.2rem 0.3rem; }
 .login { min-height: 100vh; display: grid; place-items: center; }
 .login form { width: min(340px, 90vw); display: flex; flex-direction: column; gap: 0.6rem; }
+.lead-head { flex: 1; min-width: 0; }
+.lead-sub { display: flex; flex-direction: column; gap: 0.15rem; padding: 0 0.3rem; }
+.title-input::placeholder { color: var(--green); font-weight: 500; }
