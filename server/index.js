@@ -13,16 +13,40 @@ import { getLog as getAutoReplyLog } from './autoreply.js';
 import * as leads from './leads.js';
 import * as google from './google.js';
 import { buildLeadsWorkbook } from './excel.js';
+import { ACCESS_TOKEN, requireToken, socketAuth, isLocalHost } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || '127.0.0.1'; // local only by default: your messages stay on this computer
+// Address of this server as seen from the browser (used for the Google sign-in redirect).
+const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+// Address of the UI when it is hosted elsewhere (for example on Vercel). Allowed for CORS and Google redirects.
+const FRONTEND_URL = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
+
+if (!isLocalHost(HOST) && !ACCESS_TOKEN) {
+  console.error('[server] Refusing to listen on a public address without ACCESS_TOKEN. Set ACCESS_TOKEN=<a long password>.');
+  process.exit(1);
+}
+
+function allowedOrigin(origin) {
+  if (!origin) return true;
+  try {
+    const u = new URL(origin);
+    return ['localhost', '127.0.0.1'].includes(u.hostname) || (FRONTEND_URL && u.origin === new URL(FRONTEND_URL).origin);
+  } catch {
+    return false;
+  }
+}
+const corsOptions = { origin: (origin, cb) => cb(null, allowedOrigin(origin)) };
 
 const app = express();
-app.use(cors());
+app.use(cors(corsOptions));
 app.use(express.json());
+app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.use(requireToken);
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const io = new Server(server, { cors: corsOptions });
+io.use(socketAuth);
 
 // ---------- Auto-updated Excel file (data/matches.xlsx) ----------
 let excelTimer = null;
@@ -162,15 +186,16 @@ app.post('/api/leads/:id/send', async (req, res) => {
 
 // ---------- Google Calendar ----------
 const calCfg = () => store.getSettings().calendar;
+const GOOGLE_REDIRECT = `${PUBLIC_URL}/api/google/callback`;
 const isLocalUrl = (u) => {
   try {
-    return ['localhost', '127.0.0.1'].includes(new URL(u).hostname);
+    return allowedOrigin(new URL(u).origin);
   } catch {
     return false;
   }
 };
 
-app.get('/api/google/status', (req, res) => res.json(google.getStatus()));
+app.get('/api/google/status', (req, res) => res.json({ ...google.getStatus(), redirectUri: GOOGLE_REDIRECT }));
 
 app.put('/api/google/credentials', (req, res) => res.json(google.setCredentials(req.body || {})));
 
@@ -178,9 +203,9 @@ app.post('/api/google/disconnect', (req, res) => res.json(google.disconnect()));
 
 // Opened in the browser: redirects to Google's consent screen.
 app.get('/api/google/connect', (req, res) => {
-  const returnTo = isLocalUrl(req.query.returnTo) ? req.query.returnTo : `http://localhost:${PORT}/`;
+  const returnTo = isLocalUrl(req.query.returnTo) ? req.query.returnTo : FRONTEND_URL || `${PUBLIC_URL}/`;
   try {
-    res.redirect(google.authUrl(`http://localhost:${PORT}/api/google/callback`, returnTo));
+    res.redirect(google.authUrl(GOOGLE_REDIRECT, returnTo));
   } catch (err) {
     res.status(400).send(err.message);
   }
@@ -189,7 +214,7 @@ app.get('/api/google/connect', (req, res) => {
 app.get('/api/google/callback', async (req, res) => {
   try {
     const back = await google.handleCallback(req.query);
-    io.emit('google', google.getStatus());
+    io.emit('google', { ...google.getStatus(), redirectUri: GOOGLE_REDIRECT });
     res.redirect(`${back}${back.includes('?') ? '&' : '?'}google=connected`);
   } catch (err) {
     res.status(400).send(`<p dir="rtl">החיבור ליומן Google נכשל: ${String(err.message).replace(/</g, '&lt;')}</p>`);
@@ -318,7 +343,7 @@ app.post('/api/logout', async (req, res) => {
 });
 
 // ---------- Serve the built React app (npm start) ----------
-const dist = path.resolve(__dirname, '..', '..', 'client', 'dist');
+const dist = path.resolve(__dirname, '..', 'dist');
 if (fs.existsSync(dist)) {
   app.use(express.static(dist));
   app.get(/^(?!\/api|\/socket\.io).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
@@ -329,6 +354,7 @@ rescanLeads(); // build leads for messages saved before the leads feature existe
 server.listen(PORT, HOST, () => {
   console.log(`[server] listening on http://localhost:${PORT}`);
   console.log(`[server] data folder: ${store.DATA_DIR}`);
+  if (ACCESS_TOKEN) console.log('[server] API protected with ACCESS_TOKEN');
   if (process.env.NO_WHATSAPP !== '1') wa.start();
   else console.log('[server] NO_WHATSAPP=1, WhatsApp client not started');
 });
