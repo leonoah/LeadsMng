@@ -119,7 +119,7 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
                       🗑
                     </button>
                   </div>
-                  {l.name && l.numberResolved !== false && <div className="muted ltr">{formatPhone(l.number)}</div>}
+                  {(l.name || l.profileName) && l.numberResolved !== false && <div className="muted ltr">{formatPhone(l.number)}</div>}
                   <div className="tags">
                     <span className="tag">{l.source}</span>
                     {l.campaign && <span className="tag">{l.campaign}</span>}

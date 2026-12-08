@@ -70,11 +70,14 @@ wa.events.on('message', (m) => {
   io.emit('message', m);
   if (findMatches(m.body, store.getSettings().terms).length) refreshAutoExcel();
 });
-wa.events.on('lead', (lead) => io.emit('lead', lead));
+wa.events.on('lead', (lead) => {
+  io.emit('lead', lead);
+  if (!leads.isRealName(lead.name) || lead.numberResolved === false) enrichAll(); // a new lead without a name yet
+});
 wa.events.on('auto-reply', (entry) => io.emit('auto-reply', entry));
 wa.events.on('history-loaded', async () => {
   io.emit('reload');
-  for (const l of leads.getLeads(leadCfg())) await enrichLead(l); // names/numbers for older leads
+  await enrichAll(); // names/numbers for older leads
   refreshAutoExcel();
 });
 
@@ -143,6 +146,7 @@ function recomputeLeads() {
   const offTerms = leads.getLeads(s.leads).filter((l) => l.offTerms).length;
   io.emit('leads-reload');
   io.emit('leads-recomputed', { removed: removed.length, added, kept: offTerms });
+  enrichAll();
 }
 
 app.get('/api/leads/meta', (req, res) => res.json({ statuses: leads.STATUSES }));
@@ -160,6 +164,7 @@ app.get('/api/leads/export', async (req, res) => {
 
 app.post('/api/leads/rescan', (req, res) => {
   rescanLeads();
+  enrichAll();
   io.emit('leads-reload');
   res.json({ ok: true });
 });
@@ -195,6 +200,29 @@ async function enrichLead(lead) {
   } catch {
     return lead;
   }
+}
+
+/** Fills names and phone numbers from WhatsApp for every lead that is missing them, in the background. */
+let enriching = null;
+let enrichAgain = false;
+function enrichAll() {
+  if (enriching) {
+    enrichAgain = true;
+    return enriching;
+  }
+  enriching = (async () => {
+    do {
+      enrichAgain = false;
+      if (wa.getStatus().status !== 'ready') break;
+      for (const l of leads.getLeads(leadCfg())) {
+        const missing = (!l.nameManual && !leads.isRealName(l.name)) || l.numberResolved === false || l.profileName === undefined;
+        if (missing) await enrichLead(l);
+      }
+    } while (enrichAgain);
+  })().finally(() => {
+    enriching = null;
+  });
+  return enriching;
 }
 
 app.get('/api/leads/:id', async (req, res) => {

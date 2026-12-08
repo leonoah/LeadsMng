@@ -61,6 +61,7 @@ export function formatPhone(number) {
 /** Name to show for a lead: its name, else its phone number. */
 export function leadTitle(lead) {
   if (lead.name) return lead.name;
+  if (lead.profileName) return lead.profileName;
   if (lead.numberResolved === false) return 'ללא שם';
   return formatPhone(lead.number);
 }
