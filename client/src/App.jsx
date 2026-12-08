@@ -7,34 +7,59 @@ import TermsPanel from './components/TermsPanel.jsx';
 import MessagesTable from './components/MessagesTable.jsx';
 import AutoReplyPanel from './components/AutoReplyPanel.jsx';
 import AutoReplyLog from './components/AutoReplyLog.jsx';
+import LeadsBoard from './components/LeadsBoard.jsx';
+import LeadSettingsPanel from './components/LeadSettingsPanel.jsx';
+
+const DEFAULT_SETTINGS = { terms: [], historyPerChat: 50, includeGroups: true, autoExcel: true, autoReply: {}, leads: {} };
 
 export default function App() {
+  const [view, setView] = useState('leads');
   const [status, setStatus] = useState({ status: 'starting' });
-  const [settings, setSettings] = useState({ terms: [], historyPerChat: 50, includeGroups: true, autoExcel: true });
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [messages, setMessages] = useState([]);
   const [chats, setChats] = useState([]);
+  const [leads, setLeads] = useState([]);
+  const [statuses, setStatuses] = useState([]);
+  const [replies, setReplies] = useState([]);
   const [tab, setTab] = useState('matches');
   const [q, setQ] = useState('');
   const [chatId, setChatId] = useState('');
   const [error, setError] = useState('');
-  const [replies, setReplies] = useState([]);
+
+  async function loadLeads() {
+    setLeads(await api('/api/leads'));
+  }
 
   async function loadAll() {
     try {
-      const [s, m, c, r] = await Promise.all([
+      const [s, m, c, r, l, meta] = await Promise.all([
         api('/api/settings'),
         api('/api/messages'),
         api('/api/chats'),
         api('/api/auto-replies'),
+        api('/api/leads'),
+        api('/api/leads/meta'),
       ]);
       setSettings(s);
-      setReplies(r);
       setMessages(m.messages);
       setChats(c);
+      setReplies(r);
+      setLeads(l);
+      setStatuses(meta.statuses);
       setError('');
     } catch (e) {
       setError(`אין חיבור לשרת: ${e.message}`);
     }
+  }
+
+  function upsertLead(lead) {
+    setLeads((prev) => {
+      const i = prev.findIndex((x) => x.id === lead.id);
+      if (i === -1) return [lead, ...prev];
+      const next = [...prev];
+      next[i] = { ...prev[i], ...lead };
+      return next;
+    });
   }
 
   useEffect(() => {
@@ -46,6 +71,9 @@ export default function App() {
     socket.on('message', (m) =>
       setMessages((prev) => [m, ...prev.filter((x) => x.id !== m.id)].sort((a, b) => b.timestamp - a.timestamp)),
     );
+    socket.on('lead', upsertLead);
+    socket.on('lead-removed', (id) => setLeads((prev) => prev.filter((l) => l.id !== id)));
+    socket.on('leads-reload', loadLeads);
     socket.on('auto-reply', (r) => setReplies((prev) => [r, ...prev].slice(0, 200)));
     socket.on('connect', () => setError(''));
     socket.on('connect_error', () => setError('אין חיבור לשרת. האם השרת רץ? (npm run dev)'));
@@ -60,6 +88,15 @@ export default function App() {
     }
   }
 
+  async function addLead(chatId) {
+    try {
+      upsertLead(await api('/api/leads', { method: 'POST', body: { chatId } }));
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
+  const leadIds = useMemo(() => new Set(leads.map((l) => l.id)), [leads]);
   const visible = useMemo(
     () => filterMessages(messages, { scope: tab === 'matches' ? 'matches' : 'all', terms: settings.terms, q, chatId }),
     [messages, tab, settings.terms, q, chatId],
@@ -68,6 +105,7 @@ export default function App() {
     () => (settings.terms.length ? filterMessages(messages, { scope: 'matches', terms: settings.terms }).length : 0),
     [messages, settings.terms],
   );
+  const needsQr = status.status === 'qr' || status.status === 'error' || status.status === 'disconnected';
 
   return (
     <div className="app">
@@ -76,71 +114,97 @@ export default function App() {
           <span className="logo">💬</span>
           <div>
             <h1>LeadsMng</h1>
-            <small>מעקב אחרי הודעות וואטסאפ לפי טקסט חיפוש</small>
+            <small>ניהול לידים מוואטסאפ</small>
           </div>
         </div>
+        <nav className="nav">
+          <button className={view === 'leads' ? 'active' : ''} onClick={() => setView('leads')}>
+            לידים <span className="badge">{leads.length}</span>
+          </button>
+          <button className={view === 'messages' ? 'active' : ''} onClick={() => setView('messages')}>
+            הודעות
+          </button>
+          <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}>
+            הגדרות
+          </button>
+        </nav>
         <StatusPanel status={status} compact />
       </header>
 
       {error && <div className="alert">{error}</div>}
 
-      <main className="layout">
-        <aside className="sidebar">
+      {needsQr && view !== 'settings' && (
+        <div className="qr-banner">
+          <StatusPanel status={status} onAction={loadAll} />
+        </div>
+      )}
+
+      {view === 'leads' && (
+        <LeadsBoard leads={leads} statuses={statuses} settings={settings} onChange={upsertLead} />
+      )}
+
+      {view === 'settings' && (
+        <main className="settings-grid">
           <StatusPanel status={status} onAction={loadAll} />
           <TermsPanel settings={settings} onSave={saveSettings} matchCount={matchCount} />
+          <LeadSettingsPanel settings={settings} onSave={saveSettings} />
           <AutoReplyPanel settings={settings} onSave={saveSettings} />
-        </aside>
+        </main>
+      )}
 
-        <section className="content">
-          <div className="tabs">
-            <button className={tab === 'matches' ? 'active' : ''} onClick={() => setTab('matches')}>
-              הודעות שנמצאו <span className="badge">{matchCount}</span>
-            </button>
-            <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
-              כל ההודעות <span className="badge">{messages.length}</span>
-            </button>
-            <button className={tab === 'replies' ? 'active' : ''} onClick={() => setTab('replies')}>
-              תשובות אוטומטיות <span className="badge">{replies.filter((r) => r.ok).length}</span>
-            </button>
-          </div>
+      {view === 'messages' && (
+        <main className="page">
+          <section className="content">
+            <div className="tabs">
+              <button className={tab === 'matches' ? 'active' : ''} onClick={() => setTab('matches')}>
+                הודעות שנמצאו <span className="badge">{matchCount}</span>
+              </button>
+              <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
+                כל ההודעות <span className="badge">{messages.length}</span>
+              </button>
+              <button className={tab === 'replies' ? 'active' : ''} onClick={() => setTab('replies')}>
+                תשובות אוטומטיות <span className="badge">{replies.filter((r) => r.ok).length}</span>
+              </button>
+            </div>
 
-          {tab === 'replies' ? (
-            <AutoReplyLog rows={replies} />
-          ) : (
-          <>
-          <div className="toolbar">
-            <input
-              type="search"
-              placeholder="סינון מהיר: טקסט, שם, טלפון..."
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-            <select value={chatId} onChange={(e) => setChatId(e.target.value)}>
-              <option value="">כל הצ'אטים</option>
-              {chats.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.isGroup ? '👥 ' : ''}
-                  {c.name} ({c.count})
-                </option>
-              ))}
-            </select>
-            <a
-              className={`btn primary ${visible.length ? '' : 'disabled'}`}
-              href={visible.length ? exportUrl({ scope: tab, q, chatId }) : undefined}
-            >
-              ⬇ ייצוא לאקסל ({visible.length})
-            </a>
-          </div>
+            {tab === 'replies' ? (
+              <AutoReplyLog rows={replies} />
+            ) : (
+              <>
+                <div className="toolbar">
+                  <input
+                    type="search"
+                    placeholder="סינון מהיר: טקסט, שם, טלפון..."
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                  />
+                  <select value={chatId} onChange={(e) => setChatId(e.target.value)}>
+                    <option value="">כל הצ'אטים</option>
+                    {chats.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.isGroup ? '👥 ' : ''}
+                        {c.name} ({c.count})
+                      </option>
+                    ))}
+                  </select>
+                  <a
+                    className={`btn primary ${visible.length ? '' : 'disabled'}`}
+                    href={visible.length ? exportUrl({ scope: tab, q, chatId }) : undefined}
+                  >
+                    ⬇ ייצוא לאקסל ({visible.length})
+                  </a>
+                </div>
 
-          {tab === 'matches' && !settings.terms.length ? (
-            <div className="empty">הגדר טקסט חיפוש בצד ימין כדי לראות כאן את ההודעות שמכילות אותו.</div>
-          ) : (
-            <MessagesTable rows={visible} terms={settings.terms} />
-          )}
-          </>
-          )}
-        </section>
-      </main>
+                {tab === 'matches' && !settings.terms.length ? (
+                  <div className="empty">הגדר טקסט חיפוש בהגדרות כדי לראות כאן את ההודעות שמכילות אותו.</div>
+                ) : (
+                  <MessagesTable rows={visible} terms={settings.terms} leadIds={leadIds} onAddLead={addLead} />
+                )}
+              </>
+            )}
+          </section>
+        </main>
+      )}
     </div>
   );
 }

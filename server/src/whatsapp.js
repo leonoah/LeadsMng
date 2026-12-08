@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import wweb from 'whatsapp-web.js';
 import { getSettings, upsertMessage } from './store.js';
 import * as autoReply from './autoreply.js';
+import * as leads from './leads.js';
 
 const { Client, LocalAuth } = wweb;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -90,7 +91,10 @@ async function loadHistory() {
     try {
       const msgs = await chat.fetchMessages({ limit: perChat });
       for (const msg of msgs) {
-        if (shouldKeep(msg, chat) && upsertMessage(toRecord(msg, chat))) added++;
+        if (!shouldKeep(msg, chat)) continue;
+        const rec = toRecord(msg, chat);
+        if (upsertMessage(rec)) added++;
+        trackLead(rec, false);
       }
     } catch (err) {
       console.warn(`[wa] could not load history of "${chat.name}":`, err.message);
@@ -131,11 +135,24 @@ client.on('message_create', async (msg) => {
     const rec = toRecord(msg, chat);
     upsertMessage(rec);
     events.emit('message', rec);
+    trackLead(rec, true);
     maybeAutoReply(rec);
   } catch (err) {
     console.warn('[wa] failed to handle message:', err.message);
   }
 });
+
+// ---------- Leads ----------
+export function trackLead(rec, live) {
+  const s = getSettings();
+  const lead = leads.processMessage(rec, { cfg: s.leads, terms: s.terms, live });
+  if (lead) events.emit('lead', leads.withFlags(lead, s.leads));
+}
+
+export async function sendText(chatId, text) {
+  if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
+  await client.sendMessage(chatId, text);
+}
 
 // ---------- Auto-reply ----------
 const pendingReplies = new Set(); // chats with a reply already scheduled

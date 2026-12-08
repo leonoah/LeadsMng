@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../api.js';
+import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime } from '../leadUtils.js';
+import LeadDrawer from './LeadDrawer.jsx';
+
+export default function LeadsBoard({ leads, statuses, settings, onChange }) {
+  const [q, setQ] = useState('');
+  const [onlyAttention, setOnlyAttention] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [dragOver, setDragOver] = useState(null);
+  const [, tick] = useState(0);
+  const sla = settings.leads?.slaMinutes ?? 60;
+
+  // Re-render every minute so "waiting" times and flags stay current.
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
+
+  const rows = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return leads
+      .map((l) => ({ ...l, ...leadFlags(l, sla) }))
+      .filter((l) => {
+        if (onlyAttention && !l.overdue && !l.followUpDue) return false;
+        if (!query) return true;
+        return `${l.name} ${l.number} ${l.campaign} ${l.source} ${l.firstMessage}`.toLowerCase().includes(query);
+      });
+  }, [leads, q, onlyAttention, sla]);
+
+  const attention = useMemo(
+    () => leads.filter((l) => {
+      const f = leadFlags(l, sla);
+      return f.overdue || f.followUpDue;
+    }).length,
+    [leads, sla],
+  );
+
+  async function move(id, status) {
+    onChange({ id, status }); // optimistic
+    try {
+      onChange(await api(`/api/leads/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status } }));
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
+  async function rescan() {
+    await api('/api/leads/rescan', { method: 'POST' });
+  }
+
+  return (
+    <div className="board-page">
+      <div className="toolbar board-toolbar">
+        <input type="search" placeholder="חיפוש ליד: שם, טלפון, קמפיין..." value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="check">
+          <input type="checkbox" checked={onlyAttention} onChange={(e) => setOnlyAttention(e.target.checked)} />
+          רק לידים שדורשים טיפול
+          {attention > 0 && <span className="badge alert-badge">{attention}</span>}
+        </label>
+        <button className="btn" onClick={rescan} title="יוצר לידים מהודעות שכבר נשמרו, לפי ההגדרות הנוכחיות">
+          סרוק הודעות קיימות
+        </button>
+        <a className={`btn primary ${leads.length ? '' : 'disabled'}`} href="/api/leads/export">
+          ⬇ ייצוא לידים לאקסל
+        </a>
+      </div>
+
+      {!leads.length && (
+        <div className="empty">
+          עדיין אין לידים. ליד נוצר אוטומטית כשמגיעה הודעה פרטית שמכילה טקסט חיפוש או טקסט של מודעה (בהגדרות).
+        </div>
+      )}
+
+      <div className="board">
+        {statuses.map((s) => {
+          const col = rows.filter((l) => l.status === s.id);
+          return (
+            <div
+              key={s.id}
+              className={`column ${dragOver === s.id ? 'drag-over' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(s.id);
+              }}
+              onDragLeave={() => setDragOver(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(null);
+                const id = e.dataTransfer.getData('text/plain');
+                if (id) move(id, s.id);
+              }}
+            >
+              <div className="column-head" style={{ borderTopColor: STATUS_COLORS[s.id] }}>
+                {s.label} <span className="badge">{col.length}</span>
+              </div>
+              {col.map((l) => (
+                <div
+                  key={l.id}
+                  className={`lead-card ${l.overdue ? 'overdue' : ''}`}
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)}
+                  onClick={() => setSelected(l.id)}
+                >
+                  <div className="lead-name">{l.name || l.number}</div>
+                  {l.name && <div className="muted ltr">{l.number}</div>}
+                  <div className="tags">
+                    <span className="tag">{l.source}</span>
+                    {l.campaign && <span className="tag">{l.campaign}</span>}
+                  </div>
+                  {l.waitingSince && (
+                    <div className={l.overdue ? 'flag bad' : 'flag'}>⏳ מחכה למענה {timeAgo(l.waitingSince)}</div>
+                  )}
+                  {l.followUpAt && (
+                    <div className={l.followUpDue ? 'flag bad' : 'flag'}>🔔 לחזור: {fmtDateTime.format(new Date(l.followUpAt * 1000))}</div>
+                  )}
+                  {l.meeting?.start && <div className="flag">📅 {fmtDateTime.format(new Date(l.meeting.start * 1000))}</div>}
+                  <div className="muted small">נכנס {timeAgo(l.createdAt)}</div>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+
+      {selected && (
+        <LeadDrawer
+          id={selected}
+          statuses={statuses}
+          settings={settings}
+          onClose={() => setSelected(null)}
+          onChange={onChange}
+        />
+      )}
+    </div>
+  );
+}

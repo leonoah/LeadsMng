@@ -61,3 +61,49 @@ export async function writeAutoExcel(rows) {
     console.warn('[excel] could not replace matches.xlsx (is it open in Excel?):', err.code || err.message);
   }
 }
+
+const fmtTs = (ts) => (ts ? excelLocalDate(ts) : null);
+
+export async function buildLeadsWorkbook(leads, statuses) {
+  const label = Object.fromEntries(statuses.map((s) => [s.id, s.label]));
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'LeadsMng';
+  const ws = wb.addWorksheet('לידים', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+  ws.columns = [
+    { header: 'שם', key: 'name', width: 22 },
+    { header: 'טלפון', key: 'number', width: 16 },
+    { header: 'סטטוס', key: 'status', width: 14 },
+    { header: 'מקור', key: 'source', width: 14 },
+    { header: 'קמפיין', key: 'campaign', width: 18 },
+    { header: 'פנייה ראשונה', key: 'createdAt', width: 18 },
+    { header: 'הודעה ראשונה', key: 'firstMessage', width: 50 },
+    { header: 'הודעה אחרונה ממנו', key: 'lastIncomingAt', width: 18 },
+    { header: 'מחכה למענה', key: 'waiting', width: 12 },
+    { header: 'לחזור אליו', key: 'followUpAt', width: 18 },
+    { header: 'פגישה', key: 'meeting', width: 18 },
+    { header: 'הערות', key: 'notes', width: 50 },
+  ];
+  for (const l of leads) {
+    ws.addRow({
+      name: l.name,
+      number: l.number,
+      status: label[l.status] || l.status,
+      source: l.source,
+      campaign: l.campaign,
+      createdAt: fmtTs(l.createdAt),
+      firstMessage: l.firstMessage,
+      lastIncomingAt: fmtTs(l.lastIncomingAt),
+      waiting: l.waitingSince ? 'כן' : '',
+      followUpAt: fmtTs(l.followUpAt),
+      meeting: l.meeting?.start ? fmtTs(l.meeting.start) : null,
+      notes: (l.notes || []).map((n) => n.text).join('\n'),
+    });
+  }
+  for (const k of ['createdAt', 'lastIncomingAt', 'followUpAt', 'meeting']) ws.getColumn(k).numFmt = 'dd/mm/yyyy hh:mm';
+  for (const k of ['firstMessage', 'notes']) ws.getColumn(k).alignment = { wrapText: true, vertical: 'top' };
+  const header = ws.getRow(1);
+  header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF128C7E' } };
+  ws.autoFilter = { from: 'A1', to: { row: 1, column: 12 } };
+  return wb;
+}

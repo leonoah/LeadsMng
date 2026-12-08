@@ -10,6 +10,8 @@ import { filterMessages, findMatches } from './matcher.js';
 import { buildWorkbook, writeAutoExcel, AUTO_EXCEL_FILE } from './excel.js';
 import * as wa from './whatsapp.js';
 import { getLog as getAutoReplyLog } from './autoreply.js';
+import * as leads from './leads.js';
+import { buildLeadsWorkbook } from './excel.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3001;
@@ -43,6 +45,7 @@ wa.events.on('message', (m) => {
   io.emit('message', m);
   if (findMatches(m.body, store.getSettings().terms).length) refreshAutoExcel();
 });
+wa.events.on('lead', (lead) => io.emit('lead', lead));
 wa.events.on('auto-reply', (entry) => io.emit('auto-reply', entry));
 wa.events.on('history-loaded', () => {
   io.emit('reload');
@@ -69,6 +72,91 @@ app.put('/api/settings', (req, res) => {
   io.emit('settings', s);
   refreshAutoExcel();
   res.json(s);
+});
+
+// ---------- Leads ----------
+const leadCfg = () => store.getSettings().leads;
+const leadOut = (l) => (l ? leads.withFlags(l, leadCfg()) : null);
+function emitLead(l) {
+  if (l) io.emit('lead', leadOut(l));
+}
+
+function rescanLeads() {
+  const msgs = store.getMessages().reverse(); // oldest first
+  for (const m of msgs) wa.trackLead(m, false);
+}
+
+app.get('/api/leads/meta', (req, res) => res.json({ statuses: leads.STATUSES }));
+
+app.get('/api/leads', (req, res) => res.json(leads.getLeads(leadCfg())));
+
+app.get('/api/leads/export', async (req, res) => {
+  const wb = await buildLeadsWorkbook(leads.getLeads(leadCfg()), leads.STATUSES);
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="leads-${stamp}.xlsx"`);
+  await wb.xlsx.write(res);
+  res.end();
+});
+
+app.post('/api/leads/rescan', (req, res) => {
+  rescanLeads();
+  io.emit('leads-reload');
+  res.json({ ok: true });
+});
+
+app.post('/api/leads', (req, res) => {
+  const { chatId } = req.body || {};
+  const msgs = store.getChatMessages(chatId);
+  const first = msgs.find((m) => !m.fromMe) || msgs[0];
+  if (!first) return res.status(404).json({ error: 'Chat not found' });
+  const lead = leads.createManual(first, leadCfg());
+  for (const m of msgs) wa.trackLead(m, false);
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.get('/api/leads/:id', (req, res) => {
+  const lead = leads.getLead(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  res.json({ lead: leadOut(lead), messages: store.getChatMessages(req.params.id) });
+});
+
+app.patch('/api/leads/:id', (req, res) => {
+  const lead = leads.updateLead(req.params.id, req.body || {});
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.post('/api/leads/:id/notes', (req, res) => {
+  const lead = leads.addNote(req.params.id, req.body?.text);
+  if (!lead) return res.status(400).json({ error: 'Empty note or unknown lead' });
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.delete('/api/leads/:id/notes/:at', (req, res) => {
+  const lead = leads.deleteNote(req.params.id, req.params.at);
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.delete('/api/leads/:id', (req, res) => {
+  leads.removeLead(req.params.id);
+  io.emit('lead-removed', req.params.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/leads/:id/send', async (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Empty message' });
+  try {
+    await wa.sendText(req.params.id, text);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
 });
 
 app.get('/api/auto-replies', (req, res) => res.json(getAutoReplyLog()));
@@ -122,6 +210,8 @@ if (fs.existsSync(dist)) {
   app.get(/^(?!\/api|\/socket\.io).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
+rescanLeads(); // build leads for messages saved before the leads feature existed
+
 server.listen(PORT, HOST, () => {
   console.log(`[server] listening on http://localhost:${PORT}`);
   console.log(`[server] data folder: ${store.DATA_DIR}`);
@@ -132,6 +222,7 @@ server.listen(PORT, HOST, () => {
 async function shutdown() {
   console.log('\n[server] shutting down...');
   store.flush();
+  leads.flush();
   await wa.stop();
   process.exit(0);
 }
