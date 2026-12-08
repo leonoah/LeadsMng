@@ -3,13 +3,24 @@ import { api, apiHref } from '../api.js';
 import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime, formatPhone, leadTitle } from '../leadUtils.js';
 import LeadDrawer from './LeadDrawer.jsx';
 
-export default function LeadsBoard({ leads, statuses, settings, google, onChange, initialSelected = null }) {
+export default function LeadsBoard({ leads, statuses, settings, google, onChange, onRemove, initialSelected = null }) {
   const [q, setQ] = useState('');
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [selected, setSelected] = useState(initialSelected);
   const [dragOver, setDragOver] = useState(null);
   const [, tick] = useState(0);
   const sla = settings.leads?.slaMinutes ?? 60;
+
+  async function removeLead(e, lead) {
+    e.stopPropagation();
+    if (!window.confirm(`למחוק את הליד ${leadTitle(lead)}? ההודעות עצמן לא יימחקו.`)) return;
+    try {
+      await api(`/api/leads/${encodeURIComponent(lead.id)}`, { method: 'DELETE' });
+      onRemove?.(lead.id);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
 
   // Re-render every minute so "waiting" times and flags stay current.
   useEffect(() => {
@@ -102,7 +113,12 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)}
                   onClick={() => setSelected(l.id)}
                 >
-                  <div className="lead-name">{leadTitle(l)}</div>
+                  <div className="lead-top">
+                    <div className="lead-name">{leadTitle(l)}</div>
+                    <button className="trash-btn" title="מחק ליד" aria-label="מחק ליד" onClick={(e) => removeLead(e, l)}>
+                      🗑
+                    </button>
+                  </div>
                   {l.name && l.numberResolved !== false && <div className="muted ltr">{formatPhone(l.number)}</div>}
                   <div className="tags">
                     <span className="tag">{l.source}</span>

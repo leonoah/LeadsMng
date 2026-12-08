@@ -207,6 +207,7 @@ export default function App() {
           settings={settings}
           google={google}
           onChange={upsertLead}
+          onRemove={(id) => setLeads((prev) => prev.filter((l) => l.id !== id))}
           initialSelected={openLead}
         />
       )}

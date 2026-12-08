@@ -157,3 +157,7 @@ textarea { font: inherit; width: 100%; padding: 0.45rem 0.6rem; border: 1px soli
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: #f5f7f6; }
 .chat-drawer .chat { max-height: none; flex: 1; }
+.lead-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem; }
+.trash-btn { background: none; border: 0; cursor: pointer; padding: 0.1rem 0.25rem; border-radius: 6px; opacity: 0.45; font-size: 0.95rem; line-height: 1; }
+.lead-card:hover .trash-btn { opacity: 0.9; }
+.trash-btn:hover { background: #fde8e8; opacity: 1; }

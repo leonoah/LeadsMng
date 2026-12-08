@@ -100,3 +100,15 @@ test('pruneLeads removes non-matching leads, keeps the ones you worked on', () =
   assert.equal(L.getLead('p3@c.us').offTerms, undefined);
   assert.deepEqual(L.pruneLeads(byChat, { ...c, autoCreate: 'off' }, []).removed, []);
 });
+
+test('a lead you delete is not created again automatically, adding it by hand brings it back', () => {
+  const c = L.normalizeLeadSettings({});
+  const rec = { ...base, chatId: 'd1@c.us', body: 'מחיר קורס' };
+  assert.ok(L.processMessage(rec, { cfg: c, terms: ['קורס'], live: true }));
+  L.removeLead('d1@c.us');
+  assert.equal(L.processMessage({ ...rec, timestamp: 2000 }, { cfg: c, terms: ['קורס'], live: true }), null);
+  assert.equal(L.getLead('d1@c.us'), undefined);
+  L.createManual(rec, c);
+  assert.ok(L.getLead('d1@c.us'));
+  assert.equal(L.isDismissed('d1@c.us'), false);
+});

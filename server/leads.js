@@ -54,6 +54,23 @@ for (const l of Object.values(leads)) {
   }
 }
 
+// Leads you deleted by hand: they are not created again automatically from their chat.
+const DISMISSED_FILE = path.join(DATA_DIR, 'dismissed-leads.json');
+const dismissed = new Set(
+  (() => {
+    try {
+      return JSON.parse(fs.readFileSync(DISMISSED_FILE, 'utf8'));
+    } catch {
+      return [];
+    }
+  })(),
+);
+function saveDismissed() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(DISMISSED_FILE, JSON.stringify([...dismissed]));
+}
+export const isDismissed = (id) => dismissed.has(id);
+
 let timer = null;
 function save() {
   if (timer) return;
@@ -141,7 +158,7 @@ export function processMessage(rec, { cfg, terms, live }) {
   let lead = leads[rec.chatId];
   let changed = false;
   if (!lead) {
-    if (!shouldCreateLead(rec, cfg, terms)) return null;
+    if (dismissed.has(rec.chatId) || !shouldCreateLead(rec, cfg, terms)) return null;
     lead = leads[rec.chatId] = newLead(rec, cfg);
     changed = true;
   }
@@ -209,6 +226,7 @@ export function getLead(id) {
 
 export function createManual(rec, cfg) {
   if (leads[rec.chatId]) return leads[rec.chatId];
+  if (dismissed.delete(rec.chatId)) saveDismissed(); // added back by hand
   leads[rec.chatId] = { ...newLead(rec, cfg), source: 'ידני', campaign: '' };
   save();
   return leads[rec.chatId];
@@ -299,6 +317,8 @@ export function pruneLeads(messagesByChat, cfg, terms) {
 export function removeLead(id) {
   const existed = Boolean(leads[id]);
   delete leads[id];
+  dismissed.add(id);
+  saveDismissed();
   save();
   return existed;
 }
