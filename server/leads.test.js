@@ -77,3 +77,26 @@ test('names: phone-looking names are replaced, manual names are kept, @lid numbe
   assert.equal(L.getLead(c).name, 'מייק כהן');
   L.flush();
 });
+
+test('pruneLeads removes non-matching leads, keeps the ones you worked on', () => {
+  const c = L.normalizeLeadSettings({});
+  const m = (chatId, body) => ({ ...base, chatId, body, senderName: 'x' });
+  L.processMessage(m('p1@c.us', 'מה המחיר של קורס'), { cfg: c, terms: ['קורס'], live: true });
+  L.processMessage(m('p2@c.us', 'רוצה לשמוע על סדנה'), { cfg: c, terms: ['סדנה'], live: true });
+  L.processMessage(m('p3@c.us', 'רוצה לשמוע על סדנה'), { cfg: c, terms: ['סדנה'], live: true });
+  L.addNote('p3@c.us', 'דיברנו בטלפון');
+  const byChat = new Map([
+    ['p1@c.us', [m('p1@c.us', 'מה המחיר של קורס')]],
+    ['p2@c.us', [m('p2@c.us', 'רוצה לשמוע על סדנה')]],
+    ['p3@c.us', [m('p3@c.us', 'רוצה לשמוע על סדנה')]],
+  ]);
+  const r = L.pruneLeads(byChat, c, ['קורס']);
+  assert.ok(L.getLead('p1@c.us'));
+  assert.equal(L.getLead('p2@c.us'), undefined);
+  assert.ok(r.removed.includes('p2@c.us'));
+  assert.equal(L.getLead('p3@c.us').offTerms, true);
+  // matching again clears the mark; 'off' never removes anything
+  L.pruneLeads(byChat, c, ['קורס', 'סדנה']);
+  assert.equal(L.getLead('p3@c.us').offTerms, undefined);
+  assert.deepEqual(L.pruneLeads(byChat, { ...c, autoCreate: 'off' }, []).removed, []);
+});

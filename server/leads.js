@@ -252,6 +252,50 @@ export function deleteNote(id, at) {
   return lead;
 }
 
+/** Work you did on a lead by hand: such a lead is never removed automatically. */
+export function hasManualWork(lead) {
+  return Boolean(
+    lead.source === 'ידני' ||
+      lead.notes?.length ||
+      lead.statusManual ||
+      lead.nameManual ||
+      lead.meeting ||
+      lead.followUpAt,
+  );
+}
+
+/**
+ * After the search texts or lead rules change: removes leads whose chat no longer has an incoming
+ * message that would create a lead. Leads you worked on are kept and marked offTerms.
+ * messagesByChat: chatId -> messages of that chat. Returns { removed: [ids], kept: [ids] }.
+ */
+export function pruneLeads(messagesByChat, cfg, terms) {
+  const result = { removed: [], kept: [] };
+  if (cfg.autoCreate === 'off') return result; // 'off' only stops new leads, it doesn't judge old ones
+  for (const lead of Object.values(leads)) {
+    const msgs = messagesByChat.get(lead.id) || [];
+    const candidates = [...msgs];
+    if (lead.firstMessage) candidates.push({ chatId: lead.id, body: lead.firstMessage, fromMe: false, isGroup: false });
+    const matches = candidates.some((m) => shouldCreateLead(m, cfg, terms));
+    if (matches) {
+      if (lead.offTerms) {
+        delete lead.offTerms;
+        result.kept.push(lead.id);
+      }
+      continue;
+    }
+    if (hasManualWork(lead)) {
+      lead.offTerms = true;
+      result.kept.push(lead.id);
+    } else {
+      delete leads[lead.id];
+      result.removed.push(lead.id);
+    }
+  }
+  if (result.removed.length || result.kept.length) save();
+  return result;
+}
+
 export function removeLead(id) {
   const existed = Boolean(leads[id]);
   delete leads[id];

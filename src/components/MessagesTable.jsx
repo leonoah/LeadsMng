@@ -16,7 +16,7 @@ function Highlight({ text, terms }) {
 
 const fmt = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
 
-export default function MessagesTable({ rows, terms, leadIds, onAddLead }) {
+export default function MessagesTable({ rows, terms, leadIds, onAddLead, onOpenChat }) {
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => setLimit(PAGE), [rows.length === 0]);
 
@@ -36,7 +36,12 @@ export default function MessagesTable({ rows, terms, leadIds, onAddLead }) {
         </thead>
         <tbody>
           {rows.slice(0, limit).map((m) => (
-            <tr key={m.id} className={m.fromMe ? 'mine' : ''}>
+            <tr
+              key={m.id}
+              className={`${m.fromMe ? 'mine' : ''} ${onOpenChat ? 'clickable' : ''}`}
+              title={onOpenChat ? 'לחץ כדי לפתוח את השיחה ולענות' : undefined}
+              onClick={() => onOpenChat?.(m.chatId)}
+            >
               <td className="nowrap">{fmt.format(new Date(m.timestamp * 1000))}</td>
               <td>
                 {m.isGroup && <span title="קבוצה">👥 </span>}
@@ -55,7 +60,13 @@ export default function MessagesTable({ rows, terms, leadIds, onAddLead }) {
                   {m.isGroup ? null : leadIds?.has(m.chatId) ? (
                     <span className="muted small">✓ ליד</span>
                   ) : (
-                    <button className="link-btn" onClick={() => onAddLead(m.chatId)}>
+                    <button
+                      className="link-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddLead(m.chatId);
+                      }}
+                    >
                       + הוסף כליד
                     </button>
                   )}

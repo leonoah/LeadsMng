@@ -3,10 +3,10 @@ import { api, apiHref } from '../api.js';
 import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime, formatPhone, leadTitle } from '../leadUtils.js';
 import LeadDrawer from './LeadDrawer.jsx';
 
-export default function LeadsBoard({ leads, statuses, settings, google, onChange }) {
+export default function LeadsBoard({ leads, statuses, settings, google, onChange, initialSelected = null }) {
   const [q, setQ] = useState('');
   const [onlyAttention, setOnlyAttention] = useState(false);
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(initialSelected);
   const [dragOver, setDragOver] = useState(null);
   const [, tick] = useState(0);
   const sla = settings.leads?.slaMinutes ?? 60;
@@ -107,6 +107,11 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
                   <div className="tags">
                     <span className="tag">{l.source}</span>
                     {l.campaign && <span className="tag">{l.campaign}</span>}
+                    {l.offTerms && (
+                      <span className="tag warn" title="לא תואם למילות החיפוש הנוכחיות, נשמר כי עבדת עליו (הערה, סטטוס, פגישה או שם)">
+                        לא תואם לחיפוש
+                      </span>
+                    )}
                   </div>
                   {l.waitingSince && (
                     <div className={l.overdue ? 'flag bad' : 'flag'}>⏳ מחכה למענה {timeAgo(l.waitingSince)}</div>

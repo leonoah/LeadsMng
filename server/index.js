@@ -91,12 +91,28 @@ app.get('/api/messages', (req, res) => {
 
 app.get('/api/chats', (req, res) => res.json(store.getChats()));
 
+app.get('/api/chats/:chatId/messages', (req, res) => res.json(store.getChatMessages(req.params.chatId)));
+
+app.post('/api/chats/:chatId/send', async (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Empty message' });
+  try {
+    await wa.sendText(req.params.chatId, text);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
 app.get('/api/settings', (req, res) => res.json(store.getSettings()));
 
 app.put('/api/settings', (req, res) => {
-  const s = store.updateSettings(req.body || {});
+  const body = req.body || {};
+  const s = store.updateSettings(body);
   io.emit('settings', s);
   refreshAutoExcel();
+  // New search texts or lead rules: rebuild the leads list to match them.
+  if (body.terms !== undefined || body.leads !== undefined) recomputeLeads();
   res.json(s);
 });
 
@@ -110,6 +126,23 @@ function emitLead(l) {
 function rescanLeads() {
   const msgs = store.getMessages().reverse(); // oldest first
   for (const m of msgs) wa.trackLead(m, false);
+}
+
+/** Removes leads that no longer match, adds new matches, and tells the UI what happened. */
+function recomputeLeads() {
+  const byChat = new Map();
+  for (const m of store.getMessages()) {
+    if (!byChat.has(m.chatId)) byChat.set(m.chatId, []);
+    byChat.get(m.chatId).push(m);
+  }
+  const s = store.getSettings();
+  const before = new Set(leads.getLeads(s.leads).map((l) => l.id));
+  const { removed } = leads.pruneLeads(byChat, s.leads, s.terms);
+  rescanLeads();
+  const added = leads.getLeads(s.leads).filter((l) => !before.has(l.id)).length;
+  const offTerms = leads.getLeads(s.leads).filter((l) => l.offTerms).length;
+  io.emit('leads-reload');
+  io.emit('leads-recomputed', { removed: removed.length, added, kept: offTerms });
 }
 
 app.get('/api/leads/meta', (req, res) => res.json({ statuses: leads.STATUSES }));

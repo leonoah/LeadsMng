@@ -152,3 +152,8 @@ textarea { font: inherit; width: 100%; padding: 0.45rem 0.6rem; border: 1px soli
 .lead-head { flex: 1; min-width: 0; }
 .lead-sub { display: flex; flex-direction: column; gap: 0.15rem; padding: 0 0.3rem; }
 .title-input::placeholder { color: var(--green); font-weight: 500; }
+.tag.warn { background: #fff4e5; color: #9a5b00; }
+.toast { position: fixed; bottom: 1rem; inset-inline-start: 50%; transform: translateX(50%); background: #222; color: #fff; padding: 0.6rem 1rem; border-radius: 8px; z-index: 30; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: #f5f7f6; }
+.chat-drawer .chat { max-height: none; flex: 1; }
