@@ -1,7 +1,8 @@
 node_modules/
 dist/
 data/
-.wwebjs_auth/
+data.backup-*/
+.wwebjs_auth*/
 .wwebjs_cache/
 .env
 .env.local
