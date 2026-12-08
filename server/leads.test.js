@@ -112,3 +112,19 @@ test('a lead you delete is not created again automatically, adding it by hand br
   assert.ok(L.getLead('d1@c.us'));
   assert.equal(L.isDismissed('d1@c.us'), false);
 });
+
+test('lead start date: older messages do not create leads, the rebuild removes them', () => {
+  const c = L.normalizeLeadSettings({ startDate: '2026-01-01', startAt: 1767225600 });
+  assert.equal(c.startDate, '2026-01-01');
+  const old = { ...base, chatId: 's1@c.us', body: 'מחיר קורס', timestamp: 1767225600 - 10 };
+  const fresh = { ...base, chatId: 's2@c.us', body: 'מחיר קורס', timestamp: 1767225600 + 10 };
+  assert.equal(L.processMessage(old, { cfg: c, terms: ['קורס'], live: false }), null);
+  assert.ok(L.processMessage(fresh, { cfg: c, terms: ['קורס'], live: false }));
+  // a lead created before the date was set is removed by the rebuild
+  L.processMessage(old, { cfg: L.normalizeLeadSettings({}), terms: ['קורס'], live: false });
+  assert.ok(L.getLead('s1@c.us'));
+  L.pruneLeads(new Map([['s1@c.us', [old]], ['s2@c.us', [fresh]]]), c, ['קורס']);
+  assert.equal(L.getLead('s1@c.us'), undefined);
+  assert.ok(L.getLead('s2@c.us'));
+  assert.equal(L.normalizeLeadSettings({ startDate: '' }, c).startAt, null);
+});

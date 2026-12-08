@@ -7,6 +7,11 @@ export default function LeadSettingsPanel({ settings, onSave }) {
 
   useEffect(() => setRules(cfg.sourceRules || []), [JSON.stringify(cfg.sourceRules)]);
   useEffect(() => setSla(cfg.slaMinutes ?? 60), [cfg.slaMinutes]);
+  const [startDate, setStartDate] = useState(cfg.startDate || '');
+  useEffect(() => setStartDate(cfg.startDate || ''), [cfg.startDate]);
+  // Midnight of the chosen day in your own time zone, so the server's time zone doesn't matter.
+  const saveStart = (d) =>
+    save({ startDate: d, startAt: d ? Math.floor(new Date(`${d}T00:00:00`).getTime() / 1000) : null });
 
   const save = (patch) => onSave({ leads: patch });
   const setRule = (i, k, v) => setRules(rules.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
@@ -21,6 +26,24 @@ export default function LeadSettingsPanel({ settings, onSave }) {
           <option value="all">כל איש קשר חדש שכותב לי בפרטי</option>
           <option value="off">לא ליצור אוטומטית</option>
         </select>
+      </label>
+
+      <label className="field">
+        תאריך התחלה ללידים (רק הודעות מהתאריך הזה והלאה ייצרו ליד)
+        <div className="row">
+          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <button className="btn primary" disabled={startDate === (cfg.startDate || '')} onClick={() => saveStart(startDate)}>
+            שמור
+          </button>
+          {cfg.startDate && (
+            <button className="btn" onClick={() => saveStart('')}>
+              בלי הגבלה
+            </button>
+          )}
+        </div>
+        <small className="muted">
+          שינוי התאריך בונה מחדש את רשימת הלידים. לידים שעבדת עליהם (הערה, סטטוס, פגישה) לא נמחקים.
+        </small>
       </label>
 
       <h3>זיהוי מודעות אינסטגרם</h3>

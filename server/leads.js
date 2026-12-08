@@ -26,6 +26,8 @@ export const DEFAULT_LEAD_SETTINGS = {
   sourceRules: [],       // [{ text, source, campaign }]
   defaultSource: 'וואטסאפ',
   slaMinutes: 60,        // a lead waiting longer than this for your reply is flagged
+  startDate: '',         // 'YYYY-MM-DD': only messages from this day on create leads ('' = no limit)
+  startAt: null,         // the same day as epoch seconds (local midnight, computed by the browser)
 };
 
 const FILE = path.join(DATA_DIR, 'leads.json');
@@ -106,6 +108,17 @@ export function normalizeLeadSettings(patch = {}, current = DEFAULT_LEAD_SETTING
     const n = Number(patch.slaMinutes);
     next.slaMinutes = Number.isFinite(n) ? Math.max(0, Math.min(7 * 24 * 60, Math.round(n))) : next.slaMinutes;
   }
+  if (patch.startDate !== undefined) {
+    const d = String(patch.startDate || '').trim();
+    const at = Number(patch.startAt);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      next.startDate = d;
+      next.startAt = Number.isFinite(at) && at > 0 ? Math.floor(at) : Math.floor(Date.parse(`${d}T00:00:00`) / 1000);
+    } else {
+      next.startDate = '';
+      next.startAt = null;
+    }
+  }
   return next;
 }
 
@@ -123,6 +136,7 @@ export function shouldCreateLead(rec, cfg, terms) {
   if (rec.fromMe || rec.isGroup) return false;
   if (!rec.chatId?.endsWith('@c.us') && !rec.chatId?.endsWith('@lid')) return false;
   if (cfg.autoCreate === 'off') return false;
+  if (cfg.startAt && (rec.timestamp || 0) < cfg.startAt) return false; // before the lead start date
   if (cfg.autoCreate === 'all') return true;
   // 'matches': a search text or a source rule text in the message
   return findMatches(rec.body, terms).length > 0 || (cfg.sourceRules || []).some((r) => findMatches(rec.body, [r.text]).length);
@@ -293,7 +307,7 @@ export function pruneLeads(messagesByChat, cfg, terms) {
   for (const lead of Object.values(leads)) {
     const msgs = messagesByChat.get(lead.id) || [];
     const candidates = [...msgs];
-    if (lead.firstMessage) candidates.push({ chatId: lead.id, body: lead.firstMessage, fromMe: false, isGroup: false });
+    if (lead.firstMessage) candidates.push({ chatId: lead.id, body: lead.firstMessage, fromMe: false, isGroup: false, timestamp: lead.createdAt });
     const matches = candidates.some((m) => shouldCreateLead(m, cfg, terms));
     if (matches) {
       if (lead.offTerms) {
