@@ -45,7 +45,12 @@ export default function StatusPanel({ status, compact, onAction }) {
           </ol>
         </div>
       )}
-      {status.status === 'starting' && <p className="muted">פותח את WhatsApp Web ברקע, זה לוקח כמה שניות...</p>}
+      {status.status === 'starting' && (
+        <p className="muted">
+          פותח את WhatsApp Web ברקע, זה לוקח כמה שניות...
+          {status.loading > 0 && ` (${status.loading}%)`}
+        </p>
+      )}
       {status.status === 'ready' && (
         <p>
           מחובר בתור <b>{status.me?.name}</b> ({status.me?.number}). הודעות חדשות נקלטות אוטומטית.

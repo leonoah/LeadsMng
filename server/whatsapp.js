@@ -1,5 +1,5 @@
 // WhatsApp connection using whatsapp-web.js (runs WhatsApp Web in a headless Chrome).
-// The session is saved in server/.wwebjs_auth, so the QR code is needed only once.
+// The session is saved in .wwebjs_auth (or WWEBJS_AUTH_DIR), so the QR code is needed only once.
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,7 @@ export function getStatus() {
 }
 
 const client = new Client({
-  authStrategy: new LocalAuth({ dataPath: path.resolve(__dirname, '..', '.wwebjs_auth') }),
+  authStrategy: new LocalAuth({ dataPath: process.env.WWEBJS_AUTH_DIR || path.resolve(__dirname, '..', '.wwebjs_auth') }),
   puppeteer: {
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
@@ -107,6 +107,7 @@ async function loadHistory() {
 }
 
 client.on('qr', async (qr) => {
+  clearTimeout(startTimer);
   console.log('[wa] scan the QR code in the web UI (WhatsApp > Linked devices > Link a device)');
   setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 280 }) });
 });
@@ -188,13 +189,34 @@ client.on('disconnected', (reason) => {
   setTimeout(() => start(), 3000);
 });
 
+// If WhatsApp Web never gets to the QR code (or to "ready"), say so instead of waiting forever.
+const START_TIMEOUT_MS = Number(process.env.WA_START_TIMEOUT_MS) || 120000;
+let startTimer = null;
+
+client.on('loading_screen', (percent, message) => {
+  console.log(`[wa] loading WhatsApp Web: ${percent}% ${message || ''}`);
+  setState({ loading: Number(percent) || 0 });
+});
+
 export async function start() {
-  setState({ status: 'starting', error: null });
+  setState({ status: 'starting', error: null, loading: 0 });
+  console.log(`[wa] launching Chrome${process.env.CHROME_PATH ? ` (${process.env.CHROME_PATH})` : ''} and opening WhatsApp Web...`);
+  clearTimeout(startTimer);
+  startTimer = setTimeout(() => {
+    if (state.status === 'starting') {
+      const msg =
+        'WhatsApp Web לא נטען תוך דקתיים. סגור חלונות טרמינל ישנים של המערכת, ונסה "נסה להתחבר שוב". אם זה חוזר, שלח את הפלט מהטרמינל.';
+      console.error('[wa] WhatsApp Web did not reach the QR code or ready state in time');
+      setState({ status: 'error', error: msg });
+    }
+  }, START_TIMEOUT_MS);
   try {
     await client.initialize();
   } catch (err) {
     console.error('[wa] failed to start:', err);
     setState({ status: 'error', error: err.message });
+  } finally {
+    clearTimeout(startTimer);
   }
 }
 
