@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'leads-test-'));
+const L = await import('./leads.js');
+
+const cfg = L.normalizeLeadSettings({ sourceRules: [{ text: 'ראיתי את המודעה', campaign: 'קיץ' }] });
+const base = { chatId: '972501@c.us', isGroup: false, fromMe: false, senderName: 'דנה', senderNumber: '972501', body: 'היי, ראיתי את המודעה באינסטגרם', timestamp: 1000 };
+
+test('creates a lead from an Instagram ad message with source and campaign', () => {
+  const lead = L.processMessage(base, { cfg, terms: [], live: true });
+  assert.equal(lead.status, 'new');
+  assert.equal(lead.source, 'אינסטגרם');
+  assert.equal(lead.campaign, 'קיץ');
+  assert.equal(lead.name, 'דנה');
+});
+
+test('does not create leads from groups, own messages or non-matching text', () => {
+  assert.equal(L.processMessage({ ...base, chatId: 'g@g.us', isGroup: true }, { cfg, terms: [], live: true }), null);
+  assert.equal(L.processMessage({ ...base, chatId: '1@c.us', fromMe: true }, { cfg, terms: [], live: true }), null);
+  assert.equal(L.processMessage({ ...base, chatId: '2@c.us', body: 'שלום' }, { cfg, terms: [], live: true }), null);
+  assert.ok(L.processMessage({ ...base, chatId: '3@c.us', body: 'כמה המחיר' }, { cfg, terms: ['מחיר'], live: true }));
+});
+
+test('status moves new -> replied -> talking, history stops after a manual change', () => {
+  L.updateLead(base.chatId, { status: 'new' }); // manual
+  L.processMessage({ ...base, fromMe: true, timestamp: 1100 }, { cfg, terms: [], live: false });
+  assert.equal(L.getLead(base.chatId).status, 'new');
+  L.processMessage({ ...base, fromMe: true, timestamp: 1200 }, { cfg, terms: [], live: true });
+  assert.equal(L.getLead(base.chatId).status, 'replied');
+  L.processMessage({ ...base, body: 'מתי אפשר?', timestamp: 1300 }, { cfg, terms: [], live: true });
+  assert.equal(L.getLead(base.chatId).status, 'talking');
+});
+
+test('history scan moves an untouched lead', () => {
+  const c = '972777@c.us';
+  L.processMessage({ ...base, chatId: c }, { cfg, terms: [], live: false });
+  L.processMessage({ ...base, chatId: c, fromMe: true, timestamp: 1100 }, { cfg, terms: [], live: false });
+  assert.equal(L.getLead(c).status, 'replied');
+  L.processMessage({ ...base, chatId: c, timestamp: 1200 }, { cfg, terms: [], live: false });
+  assert.equal(L.getLead(c).status, 'talking');
+});
+
+test('flags: waiting for reply and overdue', () => {
+  const lead = L.getLead(base.chatId);
+  const f = L.withFlags(lead, { slaMinutes: 60 }, 1300 + 3601);
+  assert.equal(f.waitingSince, 1300);
+  assert.equal(f.overdue, true);
+  assert.equal(L.withFlags({ ...lead, status: 'won' }, { slaMinutes: 60 }, 99999).waitingSince, null);
+  assert.equal(L.withFlags({ ...lead, followUpAt: 10 }, { slaMinutes: 60 }, 20).followUpDue, true);
+});
+
+test('update, notes and invalid status', () => {
+  L.updateLead(base.chatId, { status: 'nope', campaign: 'חורף' });
+  assert.equal(L.getLead(base.chatId).status, 'talking');
+  assert.equal(L.getLead(base.chatId).campaign, 'חורף');
+  L.addNote(base.chatId, 'רוצה הצעה עד יום ראשון');
+  assert.equal(L.getLead(base.chatId).notes.length, 1);
+  L.flush();
+});

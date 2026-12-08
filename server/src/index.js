@@ -10,6 +10,9 @@ import { filterMessages, findMatches } from './matcher.js';
 import { buildWorkbook, writeAutoExcel, AUTO_EXCEL_FILE } from './excel.js';
 import * as wa from './whatsapp.js';
 import { getLog as getAutoReplyLog } from './autoreply.js';
+import * as leads from './leads.js';
+import * as google from './google.js';
+import { buildLeadsWorkbook } from './excel.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3001;
@@ -43,6 +46,7 @@ wa.events.on('message', (m) => {
   io.emit('message', m);
   if (findMatches(m.body, store.getSettings().terms).length) refreshAutoExcel();
 });
+wa.events.on('lead', (lead) => io.emit('lead', lead));
 wa.events.on('auto-reply', (entry) => io.emit('auto-reply', entry));
 wa.events.on('history-loaded', () => {
   io.emit('reload');
@@ -70,6 +74,204 @@ app.put('/api/settings', (req, res) => {
   refreshAutoExcel();
   res.json(s);
 });
+
+// ---------- Leads ----------
+const leadCfg = () => store.getSettings().leads;
+const leadOut = (l) => (l ? leads.withFlags(l, leadCfg()) : null);
+function emitLead(l) {
+  if (l) io.emit('lead', leadOut(l));
+}
+
+function rescanLeads() {
+  const msgs = store.getMessages().reverse(); // oldest first
+  for (const m of msgs) wa.trackLead(m, false);
+}
+
+app.get('/api/leads/meta', (req, res) => res.json({ statuses: leads.STATUSES }));
+
+app.get('/api/leads', (req, res) => res.json(leads.getLeads(leadCfg())));
+
+app.get('/api/leads/export', async (req, res) => {
+  const wb = await buildLeadsWorkbook(leads.getLeads(leadCfg()), leads.STATUSES);
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="leads-${stamp}.xlsx"`);
+  await wb.xlsx.write(res);
+  res.end();
+});
+
+app.post('/api/leads/rescan', (req, res) => {
+  rescanLeads();
+  io.emit('leads-reload');
+  res.json({ ok: true });
+});
+
+app.post('/api/leads', (req, res) => {
+  const { chatId } = req.body || {};
+  const msgs = store.getChatMessages(chatId);
+  const first = msgs.find((m) => !m.fromMe) || msgs[0];
+  if (!first) return res.status(404).json({ error: 'Chat not found' });
+  const lead = leads.createManual(first, leadCfg());
+  for (const m of msgs) wa.trackLead(m, false);
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.get('/api/leads/:id', (req, res) => {
+  const lead = leads.getLead(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  res.json({ lead: leadOut(lead), messages: store.getChatMessages(req.params.id) });
+});
+
+app.patch('/api/leads/:id', (req, res) => {
+  const lead = leads.updateLead(req.params.id, req.body || {});
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.post('/api/leads/:id/notes', (req, res) => {
+  const lead = leads.addNote(req.params.id, req.body?.text);
+  if (!lead) return res.status(400).json({ error: 'Empty note or unknown lead' });
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.delete('/api/leads/:id/notes/:at', (req, res) => {
+  const lead = leads.deleteNote(req.params.id, req.params.at);
+  emitLead(lead);
+  res.json(leadOut(lead));
+});
+
+app.delete('/api/leads/:id', (req, res) => {
+  leads.removeLead(req.params.id);
+  io.emit('lead-removed', req.params.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/leads/:id/send', async (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Empty message' });
+  try {
+    await wa.sendText(req.params.id, text);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+// ---------- Google Calendar ----------
+const calCfg = () => store.getSettings().calendar;
+const isLocalUrl = (u) => {
+  try {
+    return ['localhost', '127.0.0.1'].includes(new URL(u).hostname);
+  } catch {
+    return false;
+  }
+};
+
+app.get('/api/google/status', (req, res) => res.json(google.getStatus()));
+
+app.put('/api/google/credentials', (req, res) => res.json(google.setCredentials(req.body || {})));
+
+app.post('/api/google/disconnect', (req, res) => res.json(google.disconnect()));
+
+// Opened in the browser: redirects to Google's consent screen.
+app.get('/api/google/connect', (req, res) => {
+  const returnTo = isLocalUrl(req.query.returnTo) ? req.query.returnTo : `http://localhost:${PORT}/`;
+  try {
+    res.redirect(google.authUrl(`http://localhost:${PORT}/api/google/callback`, returnTo));
+  } catch (err) {
+    res.status(400).send(err.message);
+  }
+});
+
+app.get('/api/google/callback', async (req, res) => {
+  try {
+    const back = await google.handleCallback(req.query);
+    io.emit('google', google.getStatus());
+    res.redirect(`${back}${back.includes('?') ? '&' : '?'}google=connected`);
+  } catch (err) {
+    res.status(400).send(`<p dir="rtl">החיבור ליומן Google נכשל: ${String(err.message).replace(/</g, '&lt;')}</p>`);
+  }
+});
+
+app.get('/api/calendar/events', async (req, res) => {
+  try {
+    res.json(await google.listEvents(calCfg(), Number(req.query.from), Number(req.query.to)));
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+app.post('/api/leads/:id/meeting', async (req, res) => {
+  const lead = leads.getLead(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  const cfg = calCfg();
+  const start = Math.floor(Number(req.body?.start));
+  const duration = Number(req.body?.durationMinutes) || cfg.durationMinutes;
+  if (!start) return res.status(400).json({ error: 'Missing start time' });
+  const name = lead.name || lead.number;
+  try {
+    if (lead.meeting?.eventId) await google.deleteEvent(cfg, lead.meeting.eventId); // rescheduling
+    const ev = await google.createEvent(cfg, {
+      title: (req.body?.title || cfg.title).replaceAll('{name}', name),
+      description: [`טלפון: +${lead.number}`, `וואטסאפ: https://wa.me/${lead.number}`, lead.campaign && `קמפיין: ${lead.campaign}`, req.body?.notes]
+        .filter(Boolean)
+        .join('\n'),
+      start,
+      end: start + duration * 60,
+      addMeet: req.body?.addMeet ?? cfg.addMeet,
+      location: cfg.location,
+    });
+    const meeting = { ...ev, start, end: start + duration * 60, bookedAt: Math.floor(Date.now() / 1000), reminded: false };
+    const updated = leads.updateLead(lead.id, { meeting, status: 'meeting' });
+    let confirmation = null;
+    if (req.body?.sendConfirmation ?? cfg.sendConfirmation) {
+      const text = google.renderMeetingMessage(cfg.confirmationMessage, { name: lead.name, start, link: ev.meetLink, location: cfg.location }, cfg.timeZone);
+      try {
+        await wa.sendText(lead.id, text);
+        confirmation = { ok: true };
+      } catch (err) {
+        confirmation = { ok: false, error: err.message };
+      }
+    }
+    emitLead(updated);
+    res.json({ lead: leadOut(updated), confirmation });
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+app.delete('/api/leads/:id/meeting', async (req, res) => {
+  const lead = leads.getLead(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  try {
+    if (lead.meeting?.eventId) await google.deleteEvent(calCfg(), lead.meeting.eventId);
+    const updated = leads.updateLead(lead.id, { meeting: null, ...(lead.status === 'meeting' ? { status: 'talking' } : {}) });
+    emitLead(updated);
+    res.json(leadOut(updated));
+  } catch (err) {
+    res.status(409).json({ error: err.message });
+  }
+});
+
+// WhatsApp reminders before meetings, checked every minute.
+setInterval(async () => {
+  const cfg = calCfg();
+  if (!cfg.sendReminder || wa.getStatus().status !== 'ready') return;
+  for (const lead of leads.getLeads(store.getSettings().leads)) {
+    if (!google.reminderDue(lead.meeting, cfg.reminderHours)) continue;
+    const text = google.renderMeetingMessage(cfg.reminderMessage, { name: lead.name, start: lead.meeting.start, link: lead.meeting.meetLink, location: cfg.location }, cfg.timeZone);
+    try {
+      await wa.sendText(lead.id, text);
+      emitLead(leads.updateLead(lead.id, { meeting: { ...lead.meeting, reminded: true } }));
+      console.log(`[reminder] sent to ${lead.name || lead.number}`);
+    } catch (err) {
+      console.warn('[reminder] failed:', err.message);
+    }
+  }
+}, 60 * 1000);
 
 app.get('/api/auto-replies', (req, res) => res.json(getAutoReplyLog()));
 
@@ -122,6 +324,8 @@ if (fs.existsSync(dist)) {
   app.get(/^(?!\/api|\/socket\.io).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
+rescanLeads(); // build leads for messages saved before the leads feature existed
+
 server.listen(PORT, HOST, () => {
   console.log(`[server] listening on http://localhost:${PORT}`);
   console.log(`[server] data folder: ${store.DATA_DIR}`);
@@ -132,6 +336,7 @@ server.listen(PORT, HOST, () => {
 async function shutdown() {
   console.log('\n[server] shutting down...');
   store.flush();
+  leads.flush();
   await wa.stop();
   process.exit(0);
 }

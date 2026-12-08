@@ -15,7 +15,7 @@ function Highlight({ text, terms }) {
 
 const fmt = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
 
-export default function MessagesTable({ rows, terms }) {
+export default function MessagesTable({ rows, terms, leadIds, onAddLead }) {
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => setLimit(PAGE), [rows.length === 0]);
 
@@ -30,6 +30,7 @@ export default function MessagesTable({ rows, terms }) {
             <th>צ'אט</th>
             <th>שולח</th>
             <th>הודעה</th>
+            {onAddLead && <th>ליד</th>}
           </tr>
         </thead>
         <tbody>
@@ -48,6 +49,17 @@ export default function MessagesTable({ rows, terms }) {
                 {m.body ? <Highlight text={m.body} terms={terms} /> : <span className="muted">[{m.type}]</span>}
                 {m.hasMedia && m.body && <span className="muted"> 📎</span>}
               </td>
+              {onAddLead && (
+                <td className="nowrap">
+                  {m.isGroup ? null : leadIds?.has(m.chatId) ? (
+                    <span className="muted small">✓ ליד</span>
+                  ) : (
+                    <button className="link-btn" onClick={() => onAddLead(m.chatId)}>
+                      + הוסף כליד
+                    </button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
