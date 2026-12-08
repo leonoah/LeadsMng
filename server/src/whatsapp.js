@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import wweb from 'whatsapp-web.js';
 import { getSettings, upsertMessage } from './store.js';
+import * as autoReply from './autoreply.js';
 
 const { Client, LocalAuth } = wweb;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -130,10 +131,38 @@ client.on('message_create', async (msg) => {
     const rec = toRecord(msg, chat);
     upsertMessage(rec);
     events.emit('message', rec);
+    maybeAutoReply(rec);
   } catch (err) {
     console.warn('[wa] failed to handle message:', err.message);
   }
 });
+
+// ---------- Auto-reply ----------
+const pendingReplies = new Set(); // chats with a reply already scheduled
+
+function maybeAutoReply(rec) {
+  const s = getSettings();
+  if (pendingReplies.has(rec.chatId)) return;
+  const decision = autoReply.shouldAutoReply(rec, s.autoReply, s.terms, { lastReplyAt: autoReply.lastReplyAt(rec.chatId) });
+  if (!decision.reply) return;
+  const text = autoReply.renderMessage(s.autoReply.message, rec);
+  pendingReplies.add(rec.chatId);
+  // A short, human-like delay instead of answering in the same millisecond.
+  const delay = 3000 + Math.random() * 5000;
+  setTimeout(async () => {
+    let error;
+    try {
+      await client.sendMessage(rec.chatId, text);
+      console.log(`[auto-reply] replied to ${rec.chatName} (${rec.senderNumber})`);
+    } catch (err) {
+      error = err.message;
+      console.warn('[auto-reply] failed:', err.message);
+    } finally {
+      pendingReplies.delete(rec.chatId);
+    }
+    events.emit('auto-reply', autoReply.recordReply(rec, text, error));
+  }, delay);
+}
 
 client.on('disconnected', (reason) => {
   console.warn('[wa] disconnected:', reason);

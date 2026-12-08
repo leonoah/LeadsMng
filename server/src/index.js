@@ -9,6 +9,7 @@ import * as store from './store.js';
 import { filterMessages, findMatches } from './matcher.js';
 import { buildWorkbook, writeAutoExcel, AUTO_EXCEL_FILE } from './excel.js';
 import * as wa from './whatsapp.js';
+import { getLog as getAutoReplyLog } from './autoreply.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3001;
@@ -42,6 +43,7 @@ wa.events.on('message', (m) => {
   io.emit('message', m);
   if (findMatches(m.body, store.getSettings().terms).length) refreshAutoExcel();
 });
+wa.events.on('auto-reply', (entry) => io.emit('auto-reply', entry));
 wa.events.on('history-loaded', () => {
   io.emit('reload');
   refreshAutoExcel();
@@ -68,6 +70,8 @@ app.put('/api/settings', (req, res) => {
   refreshAutoExcel();
   res.json(s);
 });
+
+app.get('/api/auto-replies', (req, res) => res.json(getAutoReplyLog()));
 
 app.get('/api/export', async (req, res) => {
   const { scope = 'matches', q = '', chatId = '' } = req.query;

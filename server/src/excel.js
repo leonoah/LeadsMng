@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR } from './store.js';
+import { DATA_DIR } from './paths.js';
 
 export const AUTO_EXCEL_FILE = path.join(DATA_DIR, 'matches.xlsx');
 

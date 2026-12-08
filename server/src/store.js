@@ -2,11 +2,12 @@
 // Files live in server/data/ (git-ignored).
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { normalizeTerms } from './matcher.js';
+import { DEFAULT_AUTO_REPLY, normalizeAutoReply } from './autoreply.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DATA_DIR = process.env.DATA_DIR || path.resolve(__dirname, '..', 'data');
+import { DATA_DIR } from './paths.js';
+
+export { DATA_DIR };
 const MESSAGES_FILE = path.join(DATA_DIR, 'messages.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
@@ -15,9 +16,9 @@ const DEFAULT_SETTINGS = {
   historyPerChat: 50,   // how many past messages to load from every chat on connect
   includeGroups: true,  // also track group chats
   autoExcel: true,      // keep data/matches.xlsx updated automatically
+  autoReply: DEFAULT_AUTO_REPLY,
 };
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
 
 function readJson(file, fallback) {
   try {
@@ -37,6 +38,7 @@ const messages = new Map(); // id -> message
 for (const m of readJson(MESSAGES_FILE, [])) messages.set(m.id, m);
 
 let settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, {}) };
+settings.autoReply = normalizeAutoReply({}, settings.autoReply);
 
 let saveTimer = null;
 function scheduleSave() {
@@ -100,6 +102,7 @@ export function updateSettings(patch) {
   }
   if (patch.includeGroups !== undefined) next.includeGroups = Boolean(patch.includeGroups);
   if (patch.autoExcel !== undefined) next.autoExcel = Boolean(patch.autoExcel);
+  if (patch.autoReply !== undefined) next.autoReply = normalizeAutoReply(patch.autoReply, settings.autoReply);
   settings = next;
   writeJsonAtomic(SETTINGS_FILE, settings);
   return settings;

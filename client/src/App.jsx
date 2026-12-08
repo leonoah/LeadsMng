@@ -5,6 +5,8 @@ import { filterMessages } from '../../server/src/matcher.js';
 import StatusPanel from './components/StatusPanel.jsx';
 import TermsPanel from './components/TermsPanel.jsx';
 import MessagesTable from './components/MessagesTable.jsx';
+import AutoReplyPanel from './components/AutoReplyPanel.jsx';
+import AutoReplyLog from './components/AutoReplyLog.jsx';
 
 export default function App() {
   const [status, setStatus] = useState({ status: 'starting' });
@@ -15,11 +17,18 @@ export default function App() {
   const [q, setQ] = useState('');
   const [chatId, setChatId] = useState('');
   const [error, setError] = useState('');
+  const [replies, setReplies] = useState([]);
 
   async function loadAll() {
     try {
-      const [s, m, c] = await Promise.all([api('/api/settings'), api('/api/messages'), api('/api/chats')]);
+      const [s, m, c, r] = await Promise.all([
+        api('/api/settings'),
+        api('/api/messages'),
+        api('/api/chats'),
+        api('/api/auto-replies'),
+      ]);
       setSettings(s);
+      setReplies(r);
       setMessages(m.messages);
       setChats(c);
       setError('');
@@ -37,6 +46,7 @@ export default function App() {
     socket.on('message', (m) =>
       setMessages((prev) => [m, ...prev.filter((x) => x.id !== m.id)].sort((a, b) => b.timestamp - a.timestamp)),
     );
+    socket.on('auto-reply', (r) => setReplies((prev) => [r, ...prev].slice(0, 200)));
     socket.on('connect', () => setError(''));
     socket.on('connect_error', () => setError('אין חיבור לשרת. האם השרת רץ? (npm run dev)'));
     return () => socket.disconnect();
@@ -51,7 +61,7 @@ export default function App() {
   }
 
   const visible = useMemo(
-    () => filterMessages(messages, { scope: tab, terms: settings.terms, q, chatId }),
+    () => filterMessages(messages, { scope: tab === 'matches' ? 'matches' : 'all', terms: settings.terms, q, chatId }),
     [messages, tab, settings.terms, q, chatId],
   );
   const matchCount = useMemo(
@@ -78,6 +88,7 @@ export default function App() {
         <aside className="sidebar">
           <StatusPanel status={status} onAction={loadAll} />
           <TermsPanel settings={settings} onSave={saveSettings} matchCount={matchCount} />
+          <AutoReplyPanel settings={settings} onSave={saveSettings} />
         </aside>
 
         <section className="content">
@@ -88,8 +99,15 @@ export default function App() {
             <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
               כל ההודעות <span className="badge">{messages.length}</span>
             </button>
+            <button className={tab === 'replies' ? 'active' : ''} onClick={() => setTab('replies')}>
+              תשובות אוטומטיות <span className="badge">{replies.filter((r) => r.ok).length}</span>
+            </button>
           </div>
 
+          {tab === 'replies' ? (
+            <AutoReplyLog rows={replies} />
+          ) : (
+          <>
           <div className="toolbar">
             <input
               type="search"
@@ -118,6 +136,8 @@ export default function App() {
             <div className="empty">הגדר טקסט חיפוש בצד ימין כדי לראות כאן את ההודעות שמכילות אותו.</div>
           ) : (
             <MessagesTable rows={visible} terms={settings.terms} />
+          )}
+          </>
           )}
         </section>
       </main>
