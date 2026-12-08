@@ -8,7 +8,7 @@ export default defineConfig({
   server: {
     port: 5173,
     // Chrome writes its WhatsApp profile here all the time; watching it slows Vite down and can lock files on Windows.
-    watch: { ignored: ['**/.wwebjs_auth/**', '**/.wwebjs_cache/**', '**/data/**', '**/server/**'] },
+    watch: { ignored: ['**/.wwebjs_auth*/**', '**/.wwebjs_cache/**', '**/data*/**', '**/server/**'] },
     proxy: {
       '/api': API,
       '/socket.io': { target: API, ws: true },

@@ -1,11 +1,13 @@
 // WhatsApp connection using whatsapp-web.js (runs WhatsApp Web in a headless Chrome).
 // The session is saved in .wwebjs_auth (or WWEBJS_AUTH_DIR), so the QR code is needed only once.
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import wweb from 'whatsapp-web.js';
 import { getSettings, upsertMessage } from './store.js';
+import { migrateLegacyDir } from './paths.js';
 import * as autoReply from './autoreply.js';
 import * as leads from './leads.js';
 
@@ -34,8 +36,14 @@ export function getStatus() {
   return { ...state };
 }
 
+const AUTH_DIR = process.env.WWEBJS_AUTH_DIR || path.resolve(__dirname, '..', '.wwebjs_auth');
+
+// Before the project was flattened the session lived in server/.wwebjs_auth. Move it once so an existing
+// WhatsApp login keeps working without a new QR scan (see paths.js for the same move of data/).
+migrateLegacyDir(path.resolve(__dirname, '.wwebjs_auth'), AUTH_DIR);
+
 const client = new Client({
-  authStrategy: new LocalAuth({ dataPath: process.env.WWEBJS_AUTH_DIR || path.resolve(__dirname, '..', '.wwebjs_auth') }),
+  authStrategy: new LocalAuth({ dataPath: AUTH_DIR }),
   puppeteer: {
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
