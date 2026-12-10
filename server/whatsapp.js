@@ -24,6 +24,7 @@ const state = {
   qr: null,           // data URL of the QR image
   me: null,           // { name, number }
   history: null,      // { done, total } while loading history
+  pairingCode: null,  // 8-letter code when linking with a phone number instead of the QR
   error: null,
 };
 
@@ -178,7 +179,9 @@ client.on('qr', async (qr) => {
   setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 280 }) });
 });
 
-client.on('authenticated', () => setState({ status: 'authenticated', qr: null }));
+client.on('code', (code) => setState({ pairingCode: code }));
+
+client.on('authenticated', () => setState({ status: 'authenticated', qr: null, pairingCode: null }));
 
 client.on('auth_failure', (m) => setState({ status: 'error', error: `Authentication failed: ${m}` }));
 
@@ -265,7 +268,7 @@ client.on('loading_screen', (percent, message) => {
 });
 
 export async function start() {
-  setState({ status: 'starting', error: null, loading: 0 });
+  setState({ status: 'starting', error: null, loading: 0, pairingCode: null });
   console.log(`[wa] launching Chrome${process.env.CHROME_PATH ? ` (${process.env.CHROME_PATH})` : ''} and opening WhatsApp Web...`);
   clearTimeout(startTimer);
   startTimer = setTimeout(() => {
@@ -284,6 +287,21 @@ export async function start() {
   } finally {
     clearTimeout(startTimer);
   }
+}
+
+/**
+ * Link with a phone number instead of scanning the QR: returns an 8-letter code to type on the phone
+ * (WhatsApp > Linked devices > Link a device > Link with phone number instead).
+ */
+export async function requestPairingCode(phone) {
+  const number = String(phone || '').replace(/\D/g, '');
+  if (number.length < 8) throw new Error('Enter the full phone number with country code, e.g. 972501234567');
+  if (state.status !== 'qr') throw new Error('WhatsApp is not waiting for a new link right now');
+  // Stop the library from switching back to QR when the code screen goes idle.
+  if (client.options.pairWithPhoneNumber) client.options.pairWithPhoneNumber.phoneNumber = number;
+  const code = await client.requestPairingCode(number, true);
+  setState({ pairingCode: code });
+  return code;
 }
 
 export async function reloadHistory() {

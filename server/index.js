@@ -417,6 +417,14 @@ app.delete('/api/messages', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/pairing-code', async (req, res) => {
+  try {
+    res.json({ code: await wa.requestPairingCode(req.body?.phone) });
+  } catch (err) {
+    res.status(400).json({ error: err.message || String(err) });
+  }
+});
+
 app.post('/api/restart', async (req, res) => {
   await wa.restart();
   res.json({ ok: true });

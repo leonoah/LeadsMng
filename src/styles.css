@@ -161,3 +161,5 @@ tr.clickable:hover td { background: #f5f7f6; }
 .trash-btn { background: none; border: 0; cursor: pointer; padding: 0.1rem 0.25rem; border-radius: 6px; opacity: 0.45; font-size: 0.95rem; line-height: 1; }
 .lead-card:hover .trash-btn { opacity: 0.9; }
 .trash-btn:hover { background: #fde8e8; opacity: 1; }
+.pairing { margin-top: 0.75rem; border-top: 1px solid #eee; padding-top: 0.75rem; }
+.pairing-code { font-size: 2rem; font-weight: 700; letter-spacing: 0.15em; text-align: center; margin: 0.5rem 0; font-family: ui-monospace, monospace; }

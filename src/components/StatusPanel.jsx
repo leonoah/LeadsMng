@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { api } from '../api.js';
 
 const LABELS = {
@@ -11,6 +12,8 @@ const LABELS = {
 
 export default function StatusPanel({ status, compact, onAction }) {
   const label = LABELS[status.status] || { text: status.status, cls: 'warn' };
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
 
   if (compact) {
     return (
@@ -32,6 +35,20 @@ export default function StatusPanel({ status, compact, onAction }) {
     }
   }
 
+  async function pair(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api('/api/pairing-code', { method: 'POST', body: { phone } });
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const fmtCode = (c) => (c?.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
+
   return (
     <div className="card">
       <h2>חיבור לוואטסאפ</h2>
@@ -43,6 +60,36 @@ export default function StatusPanel({ status, compact, onAction }) {
             <li>הגדרות ← מכשירים מקושרים ← קישור מכשיר</li>
             <li>סרוק את הקוד</li>
           </ol>
+        </div>
+      )}
+      {status.status === 'qr' && (
+        <div className="pairing">
+          {status.pairingCode ? (
+            <>
+              <p>הקלד בטלפון את הקוד:</p>
+              <div className="pairing-code ltr">{fmtCode(status.pairingCode)}</div>
+              <ol>
+                <li>וואטסאפ ← הגדרות ← מכשירים מקושרים ← קישור מכשיר</li>
+                <li>
+                  למטה: <b>קישור באמצעות מספר טלפון</b> (Link with phone number instead)
+                </li>
+                <li>הקלד את הקוד. הקוד מתחלף כל 3 דקות.</li>
+              </ol>
+            </>
+          ) : (
+            <form className="row" onSubmit={pair}>
+              <span className="muted small">ה-QR לא עובד? קישור עם מספר טלפון:</span>
+              <input
+                className="ltr"
+                placeholder="972501234567"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+              <button className="btn" disabled={busy || !phone.trim()}>
+                קבל קוד
+              </button>
+            </form>
+          )}
         </div>
       )}
       {status.status === 'starting' && (
