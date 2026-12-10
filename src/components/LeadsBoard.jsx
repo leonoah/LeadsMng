@@ -3,12 +3,16 @@ import { api, apiHref } from '../api.js';
 import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime, formatPhone, leadTitle } from '../leadUtils.js';
 import LeadDrawer from './LeadDrawer.jsx';
 
-export default function LeadsBoard({ leads, statuses, settings, google, onChange, onRemove, initialSelected = null }) {
+export default function LeadsBoard({ leads, statuses, settings, google, onChange, onRemove, initialSelected = null, unread = {}, onOpen }) {
   const [q, setQ] = useState('');
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [selected, setSelected] = useState(initialSelected);
   const [dragOver, setDragOver] = useState(null);
   const [, tick] = useState(0);
+
+  useEffect(() => {
+    if (selected) onOpen?.(selected);
+  }, [selected, unread[selected]]);
   const sla = settings.leads?.slaMinutes ?? 60;
 
   async function removeLead(e, lead) {
@@ -108,13 +112,14 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
               {col.map((l) => (
                 <div
                   key={l.id}
-                  className={`lead-card ${l.overdue ? 'overdue' : ''}`}
+                  className={`lead-card ${l.overdue ? 'overdue' : ''} ${unread[l.id] ? 'has-unread' : ''}`}
                   draggable
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)}
                   onClick={() => setSelected(l.id)}
                 >
                   <div className="lead-top">
                     <div className="lead-name">{leadTitle(l)}</div>
+                    {unread[l.id] > 0 && <span className="unread-dot" title="הודעות חדשות">{unread[l.id]}</span>}
                     <button className="trash-btn" title="מחק ליד" aria-label="מחק ליד" onClick={(e) => removeLead(e, l)}>
                       🗑
                     </button>

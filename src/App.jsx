@@ -11,6 +11,8 @@ import LeadsBoard from './components/LeadsBoard.jsx';
 import LeadSettingsPanel from './components/LeadSettingsPanel.jsx';
 import CalendarPanel from './components/CalendarPanel.jsx';
 import ChatDrawer from './components/ChatDrawer.jsx';
+import AppInstallPanel from './components/AppInstallPanel.jsx';
+import { setBadge } from './pwa.js';
 
 const DEFAULT_SETTINGS = { terms: [], historyPerChat: 50, includeGroups: true, autoExcel: true, autoReply: {}, leads: {}, calendar: {} };
 
@@ -34,6 +36,45 @@ export default function App() {
   const [openChat, setOpenChat] = useState(null); // chatId shown in the chat drawer
   const [openLead, setOpenLead] = useState(null); // lead to open when switching to the board
   const [toast, setToast] = useState('');
+  const [unread, setUnread] = useState({ total: 0, chats: {} }); // new messages since you last opened each chat
+
+  useEffect(() => setBadge(unread.total), [unread.total]);
+
+  /** Opening a conversation (chat or lead) marks it as read. */
+  function markRead(id) {
+    if (!id || !unread.chats[id]) return;
+    setUnread((u) => {
+      const chats = { ...u.chats };
+      const n = chats[id] || 0;
+      delete chats[id];
+      return { total: Math.max(0, u.total - n), chats };
+    });
+    api(`/api/chats/${encodeURIComponent(id)}/read`, { method: 'POST' }).then(setUnread).catch(() => {});
+  }
+
+  async function markAllRead() {
+    try {
+      setUnread(await api('/api/unread/read-all', { method: 'POST' }));
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+
+  // Tapping a notification opens that conversation.
+  useEffect(() => {
+    const chat = new URLSearchParams(location.search).get('chat');
+    if (chat) {
+      setOpenChat(chat);
+      history.replaceState(null, '', location.pathname);
+    }
+    const onSw = (e) => e.data?.type === 'open-chat' && e.data.chatId && setOpenChat(e.data.chatId);
+    navigator.serviceWorker?.addEventListener('message', onSw);
+    return () => navigator.serviceWorker?.removeEventListener('message', onSw);
+  }, []);
+
+  useEffect(() => {
+    if (openChat) markRead(openChat);
+  }, [openChat, unread.chats[openChat]]);
 
   useEffect(() => {
     if (!toast) return;
@@ -47,7 +88,7 @@ export default function App() {
 
   async function loadAll() {
     try {
-      const [s, m, c, r, l, meta, g] = await Promise.all([
+      const [s, m, c, r, l, meta, g, u] = await Promise.all([
         api('/api/settings'),
         api('/api/messages'),
         api('/api/chats'),
@@ -55,7 +96,9 @@ export default function App() {
         api('/api/leads'),
         api('/api/leads/meta'),
         api('/api/google/status'),
+        api('/api/unread'),
       ]);
+      setUnread(u);
       setGoogle(g);
       setSettings(s);
       setMessages(m.messages);
@@ -96,6 +139,7 @@ export default function App() {
     );
     socket.on('lead', upsertLead);
     socket.on('google', setGoogle);
+    socket.on('unread', setUnread);
     socket.on('lead-removed', (id) => setLeads((prev) => prev.filter((l) => l.id !== id)));
     socket.on('leads-reload', loadLeads);
     socket.on('leads-recomputed', ({ removed, added, kept }) => {
@@ -144,6 +188,7 @@ export default function App() {
   }
 
   const leadIds = useMemo(() => new Set(leads.map((l) => l.id)), [leads]);
+  const leadsUnread = useMemo(() => leads.reduce((n, l) => n + (unread.chats[l.id] || 0), 0), [leads, unread]);
   const visible = useMemo(
     () => filterMessages(messages, { scope: tab === 'matches' ? 'matches' : 'all', terms: settings.terms, q, chatId }),
     [messages, tab, settings.terms, q, chatId],
@@ -180,9 +225,10 @@ export default function App() {
         <nav className="nav">
           <button className={view === 'leads' ? 'active' : ''} onClick={() => { setOpenLead(null); setView('leads'); }}>
             לידים <span className="badge">{leads.length}</span>
+            {leadsUnread > 0 && <span className="badge unread">{leadsUnread}</span>}
           </button>
           <button className={view === 'messages' ? 'active' : ''} onClick={() => setView('messages')}>
-            הודעות
+            הודעות {unread.total > 0 && <span className="badge unread">{unread.total > 99 ? '99+' : unread.total}</span>}
           </button>
           <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}>
             הגדרות
@@ -208,6 +254,8 @@ export default function App() {
           google={google}
           onChange={upsertLead}
           onRemove={(id) => setLeads((prev) => prev.filter((l) => l.id !== id))}
+          unread={unread.chats}
+          onOpen={markRead}
           initialSelected={openLead}
         />
       )}
@@ -215,6 +263,7 @@ export default function App() {
       {view === 'settings' && (
         <main className="settings-grid">
           <StatusPanel status={status} onAction={loadAll} />
+          <AppInstallPanel />
           <TermsPanel settings={settings} onSave={saveSettings} matchCount={matchCount} />
           <LeadSettingsPanel settings={settings} onSave={saveSettings} />
           <CalendarPanel settings={settings} onSave={saveSettings} google={google} onGoogle={setGoogle} />
@@ -232,6 +281,11 @@ export default function App() {
               <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
                 כל ההודעות <span className="badge">{messages.length}</span>
               </button>
+              {unread.total > 0 && (
+                <button className="link-btn mark-read" onClick={markAllRead}>
+                  סמן הכל כנקרא ({unread.total})
+                </button>
+              )}
               <button className={tab === 'replies' ? 'active' : ''} onClick={() => setTab('replies')}>
                 תשובות אוטומטיות <span className="badge">{replies.filter((r) => r.ok).length}</span>
               </button>
@@ -268,7 +322,7 @@ export default function App() {
                 {tab === 'matches' && !settings.terms.length ? (
                   <div className="empty">הגדר טקסט חיפוש בהגדרות כדי לראות כאן את ההודעות שמכילות אותו.</div>
                 ) : (
-                  <MessagesTable rows={visible} terms={settings.terms} leadIds={leadIds} onAddLead={addLead} onOpenChat={setOpenChat} />
+                  <MessagesTable rows={visible} terms={settings.terms} leadIds={leadIds} unread={unread.chats} onAddLead={addLead} onOpenChat={setOpenChat} />
                 )}
               </>
             )}

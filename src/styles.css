@@ -163,3 +163,35 @@ tr.clickable:hover td { background: #f5f7f6; }
 .trash-btn:hover { background: #fde8e8; opacity: 1; }
 .pairing { margin-top: 0.75rem; border-top: 1px solid #eee; padding-top: 0.75rem; }
 .pairing-code { font-size: 2rem; font-weight: 700; letter-spacing: 0.15em; text-align: center; margin: 0.5rem 0; font-family: ui-monospace, monospace; }
+
+/* ---------- New-messages counter (WhatsApp-style red circle) ---------- */
+.badge.unread, .nav .badge.unread { background: #ef4444; color: #fff; font-weight: 700; min-width: 1.3rem; text-align: center; }
+.unread-dot { display: inline-flex; align-items: center; justify-content: center; min-width: 1.25rem; height: 1.25rem; padding: 0 0.35rem; border-radius: 999px; background: #ef4444; color: #fff; font-size: 0.75rem; font-weight: 700; margin-inline-start: 0.4rem; }
+.lead-card.has-unread { box-shadow: 0 0 0 2px #ef4444 inset, 0 1px 2px rgba(0,0,0,0.08); }
+.lead-card.has-unread .lead-name { font-weight: 700; }
+.tabs .mark-read { order: 9; margin-inline-start: auto; font-size: 0.85rem; color: var(--green-dark); }
+.lead-top .unread-dot { margin-inline-start: auto; }
+.steps { margin: 0.4rem 0; padding-inline-start: 1.2rem; line-height: 1.7; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.push-on { color: #15803d; font-weight: 600; }
+
+/* ---------- Phone layout (installed app) ---------- */
+html, body { max-width: 100%; overflow-x: hidden; }
+.topbar { padding-top: max(0.75rem, env(safe-area-inset-top)); }
+@media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; gap: 0.5rem; padding-inline: 0.75rem; }
+  .brand small, .logo { display: none; }
+  .topbar .pill { font-size: 0.75rem; padding: 0.2rem 0.6rem; }
+  .nav { order: 3; width: 100%; justify-content: space-between; }
+  .nav button { flex: 1; padding: 0.45rem 0.4rem; }
+  .page, .board-page, .settings-grid { padding: 0.5rem; }
+  .settings-grid { grid-template-columns: 1fr; }
+  .board { grid-template-columns: repeat(6, 78vw); scroll-snap-type: x mandatory; }
+  .board .column { scroll-snap-align: start; }
+  .table-wrap { overflow-x: auto; }
+  .toolbar input { min-width: 0; flex-basis: 100%; }
+  .toolbar select { max-width: 100%; flex: 1; }
+  .tabs { overflow-x: auto; }
+  .tabs button { padding: 0.7rem 0.7rem; white-space: nowrap; }
+  .drawer { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+}

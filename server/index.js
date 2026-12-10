@@ -13,6 +13,8 @@ import { getLog as getAutoReplyLog } from './autoreply.js';
 import * as leads from './leads.js';
 import * as google from './google.js';
 import { buildLeadsWorkbook } from './excel.js';
+import * as unread from './unread.js';
+import * as push from './push.js';
 import { ACCESS_TOKEN, requireToken, socketAuth, isLocalHost } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -69,8 +71,20 @@ function refreshAutoExcel() {
 
 // ---------- WhatsApp events -> browser ----------
 wa.events.on('status', (st) => io.emit('status', st));
+// ---------- New-messages counter ----------
+const unreadNow = () => unread.compute(store.getMessages());
+const emitUnread = () => io.emit('unread', unreadNow());
+
 wa.events.on('message', (m) => {
   io.emit('message', m);
+  const counts = unreadNow();
+  io.emit('unread', counts);
+  if (!m.fromMe && !m.isGroup && counts.chats[m.chatId]) {
+    const text = m.body || (m.hasMedia ? '📎 קובץ מצורף' : 'הודעה חדשה');
+    push
+      .send({ title: m.chatName || m.senderName || 'הודעה חדשה', body: text.slice(0, 180), tag: m.chatId, chatId: m.chatId, badge: counts.total })
+      .catch((err) => console.warn('[push]', err.message));
+  }
   if (findMatches(m.body, store.getSettings().terms).length) refreshAutoExcel();
 });
 wa.events.on('lead', (lead) => {
@@ -93,6 +107,43 @@ app.get('/api/messages', (req, res) => {
   const { scope = 'all', q = '', chatId = '' } = req.query;
   const rows = filterMessages(store.getMessages(), { scope, q, chatId, terms: store.getSettings().terms });
   res.json({ total: rows.length, messages: rows });
+});
+
+app.get('/api/unread', (req, res) => res.json(unreadNow()));
+
+app.post('/api/unread/read-all', (req, res) => {
+  unread.markAllRead();
+  emitUnread();
+  res.json(unreadNow());
+});
+
+app.post('/api/chats/:chatId/read', (req, res) => {
+  // Up to the newest message in the chat, even if the phone's clock is a bit ahead of the server's.
+  const latest = store.getChatMessages(req.params.chatId).reduce((t, m) => Math.max(t, m.timestamp), 0);
+  unread.markRead(req.params.chatId, Math.max(Math.floor(Date.now() / 1000), latest));
+  emitUnread();
+  res.json(unreadNow());
+});
+
+app.get('/api/push/key', (req, res) => res.json({ publicKey: push.publicKey(), devices: push.count() }));
+
+app.post('/api/push/subscribe', (req, res) => {
+  try {
+    push.subscribe(req.body);
+    res.json({ ok: true, devices: push.count() });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/push/unsubscribe', (req, res) => {
+  push.unsubscribe(req.body?.endpoint);
+  res.json({ ok: true, devices: push.count() });
+});
+
+app.post('/api/push/test', async (req, res) => {
+  await push.send({ title: 'LeadsMng', body: 'ההתראות עובדות ✅', tag: 'test', badge: unreadNow().total });
+  res.json({ ok: true, devices: push.count() });
 });
 
 app.get('/api/chats', (req, res) => res.json(store.getChats()));

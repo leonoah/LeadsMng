@@ -16,7 +16,7 @@ function Highlight({ text, terms }) {
 
 const fmt = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
 
-export default function MessagesTable({ rows, terms, leadIds, onAddLead, onOpenChat }) {
+export default function MessagesTable({ rows, terms, leadIds, onAddLead, onOpenChat, unread = {} }) {
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => setLimit(PAGE), [rows.length === 0]);
 
@@ -46,6 +46,7 @@ export default function MessagesTable({ rows, terms, leadIds, onAddLead, onOpenC
               <td>
                 {m.isGroup && <span title="קבוצה">👥 </span>}
                 {m.chatName}
+                {!m.fromMe && unread[m.chatId] > 0 && <span className="unread-dot" title="הודעות חדשות בשיחה">{unread[m.chatId]}</span>}
               </td>
               <td>
                 <div>{m.senderName}</div>
