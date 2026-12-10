@@ -18,6 +18,10 @@ SERVICE=leadsmng
 say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 
 say "Updating the system"
+# Never stop at the "restart services?" screen of Ubuntu 24.04.
+if [ -d /etc/needrestart/conf.d ]; then
+  echo '$nrconf{restart} = "a";' | sudo tee /etc/needrestart/conf.d/99-leadsmng.conf >/dev/null
+fi
 sudo apt-get update -y
 sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y curl git ca-certificates iptables-persistent fonts-noto-core
@@ -25,7 +29,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y curl git ca-certificates 
 say "Installing Node.js 22"
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-  sudo apt-get install -y nodejs
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
 fi
 node -v
 
@@ -35,7 +39,7 @@ CHROME_PATH=/snap/bin/chromium
 "$CHROME_PATH" --version || true
 
 say "Installing Caddy (HTTPS)"
-sudo apt-get install -y caddy
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y caddy
 
 say "Getting the code"
 if [ -d "$APP_DIR/.git" ]; then
