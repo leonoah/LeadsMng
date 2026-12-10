@@ -39,6 +39,9 @@ function allowedOrigin(origin) {
 }
 const corsOptions = { origin: (origin, cb) => cb(null, allowedOrigin(origin)) };
 
+// whatsapp-web.js starts some promises without awaiting them: log their errors instead of crashing.
+process.on('unhandledRejection', (err) => console.error('[server] unhandled:', err));
+
 const app = express();
 app.use(cors(corsOptions));
 app.use(express.json());
@@ -419,7 +422,8 @@ app.delete('/api/messages', (req, res) => {
 
 app.post('/api/pairing-code', async (req, res) => {
   try {
-    res.json({ code: await wa.requestPairingCode(req.body?.phone) });
+    await wa.usePhonePairing(req.body?.phone);
+    res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err.message || String(err) });
   }

@@ -26,6 +26,7 @@ const state = {
   me: null,           // { name, number }
   history: null,      // { done, total } while loading history
   pairingCode: null,  // 8-letter code when linking with a phone number instead of the QR
+  pairingPhone: null, // the number being linked that way
   error: null,
 };
 
@@ -198,7 +199,11 @@ client.on('qr', async (qr) => {
   setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 280 }) });
 });
 
-client.on('code', (code) => setState({ pairingCode: code }));
+client.on('code', (code) => {
+  clearTimeout(startTimer);
+  console.log('[wa] pairing code ready: type it on the phone (Linked devices > Link with phone number)');
+  setState({ status: 'qr', qr: null, pairingCode: code });
+});
 
 client.on('authenticated', () => setState({ status: 'authenticated', qr: null, pairingCode: null }));
 
@@ -309,26 +314,17 @@ export async function start() {
 }
 
 /**
- * Link with a phone number instead of scanning the QR: returns an 8-letter code to type on the phone
- * (WhatsApp > Linked devices > Link a device > Link with phone number instead).
+ * Link with a phone number instead of scanning the QR (WhatsApp > Linked devices > Link a device >
+ * Link with phone number instead). WhatsApp Web is restarted in pairing mode; the 8-letter code then
+ * arrives as the 'code' event and is shown in the UI. Pass an empty number to go back to the QR.
  */
-export async function requestPairingCode(phone) {
+export async function usePhonePairing(phone) {
   const number = String(phone || '').replace(/\D/g, '');
-  if (number.length < 8) throw new Error('Enter the full phone number with country code, e.g. 972501234567');
-  if (state.status !== 'qr') throw new Error('WhatsApp is not waiting for a new link right now');
-  // Stop the library from switching back to QR when the code screen goes idle.
-  if (client.options.pairWithPhoneNumber) client.options.pairWithPhoneNumber.phoneNumber = number;
-  let code;
-  try {
-    code = await client.requestPairingCode(number, true);
-  } catch (err) {
-    // WhatsApp Web sometimes reloads its page right then ("detached Frame"): try once more.
-    if (!/detached|context was destroyed/i.test(String(err?.message))) throw err;
-    await new Promise((r) => setTimeout(r, 5000));
-    code = await client.requestPairingCode(number, true);
-  }
-  setState({ pairingCode: code });
-  return code;
+  if (number && number.length < 8) throw new Error('Enter the full phone number with country code, e.g. 972501234567');
+  if (state.status === 'ready') throw new Error('WhatsApp is already connected');
+  client.options.pairWithPhoneNumber = { ...client.options.pairWithPhoneNumber, phoneNumber: number };
+  setState({ pairingPhone: number || null, pairingCode: null });
+  await restart();
 }
 
 export async function reloadHistory() {

@@ -37,9 +37,13 @@ export default function StatusPanel({ status, compact, onAction }) {
 
   async function pair(e) {
     e.preventDefault();
+    await pairWith(phone);
+  }
+
+  async function pairWith(number) {
     setBusy(true);
     try {
-      await api('/api/pairing-code', { method: 'POST', body: { phone } });
+      await api('/api/pairing-code', { method: 'POST', body: { phone: number } });
     } catch (err) {
       alert(err.message);
     } finally {
@@ -62,36 +66,32 @@ export default function StatusPanel({ status, compact, onAction }) {
           </ol>
         </div>
       )}
-      {status.status === 'qr' && (
+      {status.status === 'qr' && status.pairingCode && (
         <div className="pairing">
-          {status.pairingCode ? (
-            <>
-              <p>הקלד בטלפון את הקוד:</p>
-              <div className="pairing-code ltr">{fmtCode(status.pairingCode)}</div>
-              <ol>
-                <li>וואטסאפ ← הגדרות ← מכשירים מקושרים ← קישור מכשיר</li>
-                <li>
-                  למטה: <b>קישור באמצעות מספר טלפון</b> (Link with phone number instead)
-                </li>
-                <li>הקלד את הקוד. הקוד מתחלף כל 3 דקות.</li>
-              </ol>
-            </>
-          ) : (
-            <form className="row" onSubmit={pair}>
-              <span className="muted small">ה-QR לא עובד? קישור עם מספר טלפון:</span>
-              <input
-                className="ltr"
-                placeholder="972501234567"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-              <button className="btn" disabled={busy || !phone.trim()}>
-                קבל קוד
-              </button>
-            </form>
-          )}
+          <p>הקלד בטלפון את הקוד:</p>
+          <div className="pairing-code ltr">{fmtCode(status.pairingCode)}</div>
+          <ol>
+            <li>וואטסאפ ← הגדרות ← מכשירים מקושרים ← קישור מכשיר</li>
+            <li>
+              למטה: <b>קישור באמצעות מספר טלפון</b> (Link with phone number instead)
+            </li>
+            <li>הקלד את הקוד. הקוד מתחלף כל 3 דקות.</li>
+          </ol>
+          <button className="link-btn" onClick={() => pairWith('')}>
+            חזרה לסריקת QR
+          </button>
         </div>
       )}
+      {status.status === 'qr' && !status.pairingCode && (
+        <form className="row pairing" onSubmit={pair}>
+          <span className="muted small">ה-QR לא עובד? קישור עם מספר טלפון:</span>
+          <input className="ltr" placeholder="972501234567" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <button className="btn" disabled={busy || !phone.trim()}>
+            קבל קוד
+          </button>
+        </form>
+      )}
+      {status.status === 'starting' && status.pairingPhone && <p className="muted">מכין קוד קישור למספר {status.pairingPhone}...</p>}
       {status.status === 'starting' && (
         <p className="muted">
           פותח את WhatsApp Web ברקע, זה לוקח כמה שניות...
