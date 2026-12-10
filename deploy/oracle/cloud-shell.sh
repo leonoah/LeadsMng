@@ -59,16 +59,23 @@ if [ -z "$ID" ] || [ "$ID" = "None" ]; then
     --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --all |
     jq -r '[.data[] | select(.["display-name"] | test("Minimal") | not)][0].id')
   ID=""
-  for AD in $(oci iam availability-domain list -c "$T" --query 'data[].name' --raw-output | jq -r '.[]'); do
-    echo "Trying $AD"
-    if OUT=$(oci compute instance launch -c "$T" --availability-domain "$AD" --display-name "$NAME" \
-      --shape VM.Standard.A1.Flex --shape-config '{"ocpus":2,"memoryInGBs":12}' --image-id "$IMG" \
-      --subnet-id "$SUBNET" --assign-public-ip true --ssh-authorized-keys-file "$KEY.pub" \
-      --wait-for-state RUNNING --max-wait-seconds 900 2>&1); then
-      ID=$(sed -n '/^{/,$p' <<<"$OUT" | jq -r '.data.id')
-      break
-    fi
-    echo "$OUT" | tail -5
+  ADS=$(oci iam availability-domain list -c "$T" --query 'data[].name' --raw-output | jq -r '.[]')
+  # Free ARM capacity is often short: keep trying, also with a smaller (still free) size.
+  for attempt in $(seq 1 "${ATTEMPTS:-40}"); do
+    for SIZE in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}'; do
+      for AD in $ADS; do
+        echo "[$attempt] $AD $SIZE"
+        if OUT=$(oci compute instance launch -c "$T" --availability-domain "$AD" --display-name "$NAME" \
+          --shape VM.Standard.A1.Flex --shape-config "$SIZE" --image-id "$IMG" \
+          --subnet-id "$SUBNET" --assign-public-ip true --ssh-authorized-keys-file "$KEY.pub" \
+          --wait-for-state RUNNING --max-wait-seconds 900 2>&1); then
+          ID=$(sed -n '/^{/,$p' <<<"$OUT" | jq -r '.data.id')
+          break 3
+        fi
+        grep -o '"message": "[^"]*"' <<<"$OUT" | head -1 || true
+      done
+    done
+    sleep 60
   done
   if [ -z "$ID" ]; then
     echo
