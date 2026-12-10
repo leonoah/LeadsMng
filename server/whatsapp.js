@@ -2,6 +2,7 @@
 // The session is saved in .wwebjs_auth (or WWEBJS_AUTH_DIR), so the QR code is needed only once.
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
@@ -43,8 +44,26 @@ const AUTH_DIR = process.env.WWEBJS_AUTH_DIR || path.resolve(__dirname, '..', '.
 // WhatsApp login keeps working without a new QR scan (see paths.js for the same move of data/).
 migrateLegacyDir(path.resolve(__dirname, '.wwebjs_auth'), AUTH_DIR);
 
+// whatsapp-web.js pretends to be Chrome 101 by default. WhatsApp refuses to link such an old browser
+// ("can't link new devices at this time"), so present the real, current Chrome version instead.
+function userAgent() {
+  if (process.env.WA_USER_AGENT) return process.env.WA_USER_AGENT;
+  let major = 143;
+  try {
+    if (process.env.CHROME_PATH) {
+      const v = execFileSync(process.env.CHROME_PATH, ['--version'], { encoding: 'utf8', timeout: 15000 });
+      major = Number(v.match(/(\d+)\.\d+\.\d+/)?.[1]) || major;
+    }
+  } catch {
+    /* keep the default */
+  }
+  const platform = process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64';
+  return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
 const client = new Client({
   authStrategy: new LocalAuth({ dataPath: AUTH_DIR }),
+  userAgent: userAgent(),
   puppeteer: {
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
@@ -299,7 +318,15 @@ export async function requestPairingCode(phone) {
   if (state.status !== 'qr') throw new Error('WhatsApp is not waiting for a new link right now');
   // Stop the library from switching back to QR when the code screen goes idle.
   if (client.options.pairWithPhoneNumber) client.options.pairWithPhoneNumber.phoneNumber = number;
-  const code = await client.requestPairingCode(number, true);
+  let code;
+  try {
+    code = await client.requestPairingCode(number, true);
+  } catch (err) {
+    // WhatsApp Web sometimes reloads its page right then ("detached Frame"): try once more.
+    if (!/detached|context was destroyed/i.test(String(err?.message))) throw err;
+    await new Promise((r) => setTimeout(r, 5000));
+    code = await client.requestPairingCode(number, true);
+  }
   setState({ pairingCode: code });
   return code;
 }
