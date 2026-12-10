@@ -49,6 +49,7 @@ else
 fi
 cd "$APP_DIR"
 PUPPETEER_SKIP_DOWNLOAD=1 npm ci --no-audit --no-fund
+npm run build   # the server also serves the app itself at its own address
 
 say "Configuring"
 PUBLIC_IP="$(curl -fsS https://api.ipify.org)"
