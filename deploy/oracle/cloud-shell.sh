@@ -75,7 +75,7 @@ if [ -z "$ID" ] || [ "$ID" = "None" ]; then
         grep -o '"message": "[^"]*"' <<<"$OUT" | head -1 || true
       done
     done
-    sleep 60
+    sleep 180  # Oracle answers "Too many requests" when retried faster
   done
   if [ -z "$ID" ]; then
     echo
