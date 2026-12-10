@@ -14,7 +14,7 @@ T="${OCI_TENANCY:?Run this in Oracle Cloud Shell}"
 
 say "SSH key"
 mkdir -p ~/.ssh
-[ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N "" -f "$KEY" -C leadsmng
+[ -f "$KEY" ] || ssh-keygen -q -t rsa -b 4096 -N "" -f "$KEY" -C leadsmng  # Cloud Shell runs in FIPS mode: no ed25519
 
 say "Network"
 VCN=$(oci network vcn list -c "$T" --lifecycle-state AVAILABLE --query 'data[0].id' --raw-output 2>/dev/null || true)
