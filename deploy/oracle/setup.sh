@@ -34,9 +34,9 @@ fi
 node -v
 
 say "Installing Chromium (used by WhatsApp Web)"
-sudo snap install chromium
-CHROME_PATH=/snap/bin/chromium
-"$CHROME_PATH" --version || true
+# Installed after the code below (deploy/oracle/install-chromium.sh): the snap Chromium can't start
+# from a system service on newer Ubuntu.
+CHROME_PATH=""
 
 say "Installing Caddy (HTTPS)"
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y caddy
@@ -92,8 +92,10 @@ RestartSec=5
 WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
-sudo systemctl enable --now $SERVICE
-sudo systemctl restart $SERVICE
+sudo systemctl enable $SERVICE
+
+say "Installing Chromium (used by WhatsApp Web)"
+bash "$APP_DIR/deploy/oracle/install-chromium.sh"
 
 say "Setting up HTTPS for $DOMAIN"
 sudo tee /etc/caddy/Caddyfile >/dev/null <<CADDY
