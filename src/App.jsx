@@ -224,13 +224,16 @@ export default function App() {
         </div>
         <nav className="nav">
           <button className={view === 'leads' ? 'active' : ''} onClick={() => { setOpenLead(null); setView('leads'); }}>
+            <span className="nav-ico">📋</span>
             לידים <span className="badge">{leads.length}</span>
             {leadsUnread > 0 && <span className="badge unread">{leadsUnread}</span>}
           </button>
           <button className={view === 'messages' ? 'active' : ''} onClick={() => setView('messages')}>
+            <span className="nav-ico">💬</span>
             הודעות {unread.total > 0 && <span className="badge unread">{unread.total > 99 ? '99+' : unread.total}</span>}
           </button>
           <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}>
+            <span className="nav-ico">⚙️</span>
             הגדרות
           </button>
         </nav>
@@ -256,6 +259,7 @@ export default function App() {
           onRemove={(id) => setLeads((prev) => prev.filter((l) => l.id !== id))}
           unread={unread.chats}
           onOpen={markRead}
+          messages={messages}
           initialSelected={openLead}
         />
       )}

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { formatPhone } from '../leadUtils.js';
+import { useEffect, useMemo, useState } from 'react';
+import { formatPhone, timeAgo } from '../leadUtils.js';
+import useIsMobile from '../useIsMobile.js';
 
 const PAGE = 200;
 
@@ -19,6 +20,72 @@ const fmt = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 's
 export default function MessagesTable({ rows, terms, leadIds, onAddLead, onOpenChat, unread = {} }) {
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => setLimit(PAGE), [rows.length === 0]);
+  const mobile = useIsMobile();
+
+  // On phones: one row per conversation, like the WhatsApp chat list.
+  const convos = useMemo(() => {
+    if (!mobile) return [];
+    const by = new Map();
+    for (const m of rows) {
+      const c = by.get(m.chatId);
+      if (!c) by.set(m.chatId, { last: m, count: 1 });
+      else {
+        c.count++;
+        if (m.timestamp > c.last.timestamp) c.last = m;
+      }
+    }
+    return [...by.values()].sort((a, b) => (unread[b.last.chatId] ? 1 : 0) - (unread[a.last.chatId] ? 1 : 0) || b.last.timestamp - a.last.timestamp);
+  }, [rows, mobile, unread]);
+
+  if (mobile) {
+    if (!convos.length) return <div className="empty">אין הודעות להצגה.</div>;
+    return (
+      <ul className="m-list">
+        {convos.slice(0, limit).map(({ last: m, count }) => {
+          const n = unread[m.chatId] || 0;
+          const name = m.chatName || formatPhone(m.senderNumber);
+          return (
+            <li key={m.chatId} className={`m-row ${n ? 'unread' : ''}`} onClick={() => onOpenChat?.(m.chatId)}>
+              <div className={`avatar ${leadIds?.has(m.chatId) ? 'lead' : ''}`}>{m.isGroup ? '👥' : (name || '?').trim().charAt(0)}</div>
+              <div className="m-main">
+                <div className="m-line">
+                  <span className="m-name">{name}</span>
+                  <span className="m-time">{timeAgo(m.timestamp)}</span>
+                </div>
+                <div className="m-line">
+                  <span className="m-preview">
+                    {m.fromMe ? '✓ ' : m.isGroup && m.senderName ? `${m.senderName}: ` : ''}
+                    {m.body ? <Highlight text={m.body} terms={terms} /> : `[${m.type}]`}
+                  </span>
+                  {n > 0 && <span className="unread-dot">{n}</span>}
+                </div>
+                <div className="m-tags">
+                  {leadIds?.has(m.chatId) ? <span className="m-flag">✓ ליד</span> : null}
+                  {count > 1 && <span className="m-flag">{count} הודעות</span>}
+                  {onAddLead && !m.isGroup && !leadIds?.has(m.chatId) && (
+                    <button
+                      className="link-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddLead(m.chatId);
+                      }}
+                    >
+                      + הוסף כליד
+                    </button>
+                  )}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+        {convos.length > limit && (
+          <li className="m-more">
+            <button className="btn" onClick={() => setLimit((n) => n + PAGE)}>הצג עוד</button>
+          </li>
+        )}
+      </ul>
+    );
+  }
 
   if (!rows.length) return <div className="empty">אין הודעות להצגה.</div>;
 

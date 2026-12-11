@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, apiHref } from '../api.js';
 import { STATUS_COLORS, leadFlags, timeAgo, fmtDateTime, formatPhone, leadTitle } from '../leadUtils.js';
 import LeadDrawer from './LeadDrawer.jsx';
+import useIsMobile from '../useIsMobile.js';
 
-export default function LeadsBoard({ leads, statuses, settings, google, onChange, onRemove, initialSelected = null, unread = {}, onOpen }) {
+export default function LeadsBoard({ leads, statuses, settings, google, onChange, onRemove, initialSelected = null, unread = {}, onOpen, messages = [] }) {
+  const mobile = useIsMobile();
+  const [statusFilter, setStatusFilter] = useState('all');
   const [q, setQ] = useState('');
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [selected, setSelected] = useState(initialSelected);
@@ -60,8 +63,97 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
     }
   }
 
+  // Newest message per chat, for the WhatsApp-style preview line on phones.
+  const lastByChat = useMemo(() => {
+    const out = {};
+    for (const m of messages) if (!out[m.chatId] || m.timestamp > out[m.chatId].timestamp) out[m.chatId] = m;
+    return out;
+  }, [messages]);
+
   async function rescan() {
     await api('/api/leads/rescan', { method: 'POST' });
+  }
+
+  const drawer = selected && (
+    <LeadDrawer
+      id={selected}
+      statuses={statuses}
+      settings={settings}
+      google={google}
+      onClose={() => setSelected(null)}
+      onChange={onChange}
+      onRemoved={(id) => {
+        setSelected(null);
+        onRemove?.(id);
+      }}
+    />
+  );
+
+  if (mobile) {
+    const statusLabel = Object.fromEntries(statuses.map((s) => [s.id, s.label]));
+    const list = rows
+      .filter((l) => statusFilter === 'all' || l.status === statusFilter)
+      .map((l) => ({ ...l, last: lastByChat[l.id] }))
+      .sort((a, b) => (unread[b.id] ? 1 : 0) - (unread[a.id] ? 1 : 0) || (b.last?.timestamp || b.createdAt) - (a.last?.timestamp || a.createdAt));
+    const chip = (id, label, count, color) => (
+      <button key={id} className={`chip ${statusFilter === id ? 'active' : ''}`} onClick={() => setStatusFilter(id)} style={color ? { '--chip': color } : undefined}>
+        {label} <span className="chip-count">{count}</span>
+      </button>
+    );
+    return (
+      <div className="m-leads">
+        <div className="m-search">
+          <input type="search" placeholder="🔍 חיפוש ליד" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <div className="m-chips">
+          {chip('all', 'הכל', rows.length)}
+          <button className={`chip warn ${onlyAttention ? 'active' : ''}`} onClick={() => setOnlyAttention((v) => !v)}>
+            ⏳ דורשים טיפול <span className="chip-count">{attention}</span>
+          </button>
+          {statuses.map((s) => chip(s.id, s.label, rows.filter((l) => l.status === s.id).length, STATUS_COLORS[s.id]))}
+        </div>
+
+        {!list.length && <div className="empty">{leads.length ? 'אין לידים שמתאימים לסינון.' : 'עדיין אין לידים. ליד נוצר אוטומטית כשמגיעה הודעה פרטית שמכילה טקסט חיפוש.'}</div>}
+
+        <ul className="m-list">
+          {list.map((l) => {
+            const title = leadTitle(l);
+            const n = unread[l.id] || 0;
+            const when = l.last?.timestamp || l.createdAt;
+            const preview = l.last ? `${l.last.fromMe ? '✓ ' : ''}${l.last.body || '📎'}` : l.firstMessage;
+            return (
+              <li key={l.id} className={`m-row ${n ? 'unread' : ''}`} onClick={() => setSelected(l.id)}>
+                <div className="avatar" style={{ background: STATUS_COLORS[l.status] }}>
+                  {(title || '?').trim().charAt(0)}
+                </div>
+                <div className="m-main">
+                  <div className="m-line">
+                    <span className="m-name">{title}</span>
+                    <span className="m-time">{timeAgo(when)}</span>
+                  </div>
+                  <div className="m-line">
+                    <span className="m-preview">{preview}</span>
+                    {n > 0 && <span className="unread-dot">{n}</span>}
+                  </div>
+                  <div className="m-tags">
+                    <span className="m-status" style={{ color: STATUS_COLORS[l.status] }}>● {statusLabel[l.status]}</span>
+                    {l.overdue && <span className="m-flag bad">⏳ {timeAgo(l.waitingSince)}</span>}
+                    {l.followUpAt && <span className={`m-flag ${l.followUpDue ? 'bad' : ''}`}>🔔 {fmtDateTime.format(new Date(l.followUpAt * 1000))}</span>}
+                    {l.meeting?.start && <span className="m-flag">📅 {fmtDateTime.format(new Date(l.meeting.start * 1000))}</span>}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="m-footer">
+          <button className="link-btn" onClick={rescan}>סריקת הודעות קיימות</button>
+          {leads.length > 0 && <a className="link-btn" href={apiHref('/api/leads/export')}>ייצוא לאקסל</a>}
+        </div>
+        {drawer}
+      </div>
+    );
   }
 
   return (
@@ -149,16 +241,7 @@ export default function LeadsBoard({ leads, statuses, settings, google, onChange
         })}
       </div>
 
-      {selected && (
-        <LeadDrawer
-          id={selected}
-          statuses={statuses}
-          settings={settings}
-          google={google}
-          onClose={() => setSelected(null)}
-          onChange={onChange}
-        />
-      )}
+      {drawer}
     </div>
   );
 }
